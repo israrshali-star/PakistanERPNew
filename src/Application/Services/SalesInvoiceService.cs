@@ -146,6 +146,7 @@ public partial class SalesInvoiceService : ISalesInvoiceService
                 i.InvoiceType,
                 null,
                 i.DeliveryChallanEmailedAt,
+                null,
                 null))
             .ToListAsync(cancellationToken);
 
@@ -194,7 +195,11 @@ public partial class SalesInvoiceService : ISalesInvoiceService
             }
 
             var remaining = remainingByInvoiceId.GetValueOrDefault(row.Id);
-            return row with { IsPaid = remaining < TradeInvoiceLayout.SalesListPaymentWholeRupee };
+            return row with
+            {
+                IsPaid = remaining < TradeInvoiceLayout.SalesListPaymentWholeRupee,
+                RemainingBalance = remaining
+            };
         }).ToList();
     }
 
@@ -1776,6 +1781,145 @@ public partial class SalesInvoiceService : ISalesInvoiceService
             : "Invoice submitted to FBR successfully.";
 
         return new SalesInvoiceActionResult(true, message, detail, fbrResult.ResponseJson);
+    }
+
+    public async Task<SalesInvoiceBulkFbrResult> SubmitAllPendingToFbrAsync(
+        SalesInvoiceBulkFbrRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        const int batchSize = 100;
+        var companyId = _currentCompany.GetRequiredCompanyId();
+
+        if (!TradeInvoiceLayout.SupportsBulkFbrSubmit(companyId))
+        {
+            return new SalesInvoiceBulkFbrResult(
+                false,
+                "Submit all to FBR is available for companies 2, 4, 5, 6, and 7.",
+                0,
+                0,
+                0,
+                Array.Empty<SalesInvoiceBulkFbrFailure>());
+        }
+
+        var query = _unitOfWork.Repository<SalesInvoice>()
+            .Query()
+            .Where(i => i.CompanyId == companyId
+                        && i.Status == InvoiceStatus.Posted
+                        && i.FbrSubmittedAt == null);
+
+        var searchByCustomerOrInvoice =
+            !string.IsNullOrWhiteSpace(request.CustomerName)
+            || !string.IsNullOrWhiteSpace(request.InvoiceNumber);
+
+        if (!searchByCustomerOrInvoice)
+        {
+            if (request.FromDate.HasValue)
+            {
+                var from = request.FromDate.Value.Date;
+                query = query.Where(i => i.InvoiceDate >= from);
+            }
+
+            if (request.ToDate.HasValue)
+            {
+                var to = request.ToDate.Value.Date.AddDays(1);
+                query = query.Where(i => i.InvoiceDate < to);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.CustomerName))
+        {
+            var buyerTerm = request.CustomerName.Trim();
+            query = query.Where(i => i.Customer.BuyerName.Contains(buyerTerm));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.InvoiceNumber))
+        {
+            var invTerm = request.InvoiceNumber.Trim();
+            query = query.Where(i =>
+                i.InvoiceNumber.Contains(invTerm)
+                || (i.FbrInvoiceNumber != null && i.FbrInvoiceNumber.Contains(invTerm)));
+        }
+
+        var pending = await query
+            .OrderBy(i => i.InvoiceDate)
+            .ThenBy(i => i.Id)
+            .Select(i => new { i.Id, i.InvoiceNumber })
+            .ToListAsync(cancellationToken);
+
+        if (pending.Count == 0)
+        {
+            return new SalesInvoiceBulkFbrResult(
+                true,
+                "No posted invoices in this list are waiting for FBR.",
+                0,
+                0,
+                0,
+                Array.Empty<SalesInvoiceBulkFbrFailure>());
+        }
+
+        var batch = pending.Take(batchSize).ToList();
+        var remaining = pending.Count - batch.Count;
+        var failures = new List<SalesInvoiceBulkFbrFailure>();
+        var submitted = 0;
+
+        foreach (var invoice in batch)
+        {
+            var result = await SubmitToFbrAsync(invoice.Id, cancellationToken);
+            if (result.Success)
+            {
+                submitted++;
+                continue;
+            }
+
+            failures.Add(new SalesInvoiceBulkFbrFailure(
+                invoice.InvoiceNumber,
+                ShortenFbrMessage(result.Message)));
+        }
+
+        var summary = BuildBulkFbrSummary(submitted, failures, remaining);
+        return new SalesInvoiceBulkFbrResult(
+            submitted > 0 || failures.Count == 0,
+            summary,
+            submitted,
+            failures.Count,
+            remaining,
+            failures);
+    }
+
+    private static string BuildBulkFbrSummary(
+        int submitted,
+        IReadOnlyList<SalesInvoiceBulkFbrFailure> failures,
+        int remaining)
+    {
+        var parts = new List<string>();
+        if (submitted > 0)
+        {
+            parts.Add($"Submitted {submitted} invoice(s) to FBR.");
+        }
+
+        if (failures.Count > 0)
+        {
+            var listed = string.Join(
+                "; ",
+                failures.Take(8).Select(f => $"{f.InvoiceNumber}: {f.Message}"));
+            var extra = failures.Count > 8 ? $" (+{failures.Count - 8} more)" : string.Empty;
+            parts.Add($"{failures.Count} failed: {listed}{extra}.");
+        }
+
+        if (remaining > 0)
+        {
+            parts.Add($"{remaining} more are still waiting. Run Submit all again to continue.");
+        }
+
+        return parts.Count == 0
+            ? "No posted invoices in this list are waiting for FBR."
+            : string.Join(" ", parts);
+    }
+
+    private static string ShortenFbrMessage(string? message)
+    {
+        var text = string.IsNullOrWhiteSpace(message) ? "FBR submission failed." : message.Trim();
+        return text.Length <= 240 ? text : text[..240];
     }
 
     public async Task<FbrPayloadPreviewDto?> GetFbrPayloadPreviewAsync(

@@ -21,7 +21,9 @@
             return false;
         }
         return url.indexOf('/Customers/Ledger/') === 0
-            || url.indexOf('/Customers/Statement/') === 0;
+            || url.indexOf('/Customers/Statement/') === 0
+            || url === '/SalesInvoices'
+            || url.indexOf('/SalesInvoices?') === 0;
     }
 
     function goBackToReturnUrl() {
@@ -929,7 +931,38 @@
         });
     }
 
-    function openCreateModal() {
+    function applyReceiptPrefill(prefill) {
+        if (!prefill || !prefill.customerId) {
+            return;
+        }
+
+        var label = prefill.customerName || String(prefill.customerId);
+        if (window.setPaSelect2Value) {
+            window.setPaSelect2Value($('#receipt-customer-id'), prefill.customerId, label, { trigger: false });
+        } else {
+            $('#receipt-customer-id').val(prefill.customerId);
+        }
+
+        if (prefill.amount && Number(prefill.amount) > 0) {
+            $('#receipt-amount').val(Number(prefill.amount).toFixed(2));
+            updateAmountInWords();
+        }
+
+        if (prefill.invoiceNumber) {
+            $('#receipt-notes').val('Against ' + prefill.invoiceNumber);
+        }
+
+        $.getJSON('/api/lookup/search', { entity: 'customer', id: prefill.customerId })
+            .done(function (data) {
+                if (data.results && data.results[0]) {
+                    cacheCustomer(data.results[0]);
+                }
+                updateCustomerBalanceHint();
+            });
+        updateCustomerBalanceHint();
+    }
+
+    function openCreateModal(prefill) {
         clearFormMessages();
         $('#receiptModalLabel').text('New Customer Receipt');
         resetReceiptForm();
@@ -937,11 +970,46 @@
         loadLookups()
             .done(function () {
                 fetchNextReceiptNumber();
+                applyReceiptPrefill(prefill);
                 receiptModal.show();
             })
             .fail(function (xhr) {
                 showFormError(getApiErrorMessage(xhr, 'Could not load customers and bank accounts for the selected company.'));
             });
+    }
+
+    function openCreateFromQuery() {
+        if (!canCreate) {
+            return;
+        }
+
+        var params = new URLSearchParams(window.location.search);
+        if ((parseInt(params.get('edit') || '', 10) || 0) > 0) {
+            return;
+        }
+
+        var customerId = parseInt(params.get('customerId') || '', 10);
+        if (!customerId) {
+            return;
+        }
+
+        var returnUrl = params.get('returnUrl') || '';
+        if (returnUrl && isSafeReturnUrl(returnUrl)) {
+            returnAfterEditUrl = returnUrl;
+            openedFromReturnUrl = true;
+        }
+
+        var amount = parseFloat(params.get('amount') || '');
+        openCreateModal({
+            customerId: customerId,
+            customerName: params.get('customerName') || '',
+            amount: Number.isFinite(amount) ? amount : 0,
+            invoiceNumber: params.get('invoiceNumber') || ''
+        });
+
+        if (window.history && window.history.replaceState) {
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
     }
 
     function openEditModal(id) {
@@ -1249,7 +1317,10 @@
                 if (!showsInvoiceAllocation()) {
                     hideAllocationPanel();
                 }
-                loadLookups().always(initDataTable);
+                loadLookups().always(function () {
+                    initDataTable();
+                    openCreateFromQuery();
+                });
             })
             .fail(function () {
                 showCompanyWarning();

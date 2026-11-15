@@ -598,6 +598,32 @@ public class SalesInvoicesApiController : ControllerBase
         }
     }
 
+    [HttpPost("submit-all-fbr")]
+    [RequirePermission("Sales.Edit")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> SubmitAllFbr(
+        [FromBody] SalesInvoiceBulkFbrRequest? request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _salesInvoiceService.SubmitAllPendingToFbrAsync(
+                request ?? new SalesInvoiceBulkFbrRequest(),
+                cancellationToken);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new SalesInvoiceBulkFbrResult(
+                false,
+                ex.Message,
+                0,
+                0,
+                0,
+                Array.Empty<SalesInvoiceBulkFbrFailure>()));
+        }
+    }
+
     [HttpPost("{id:int}/submit-fbr")]
     [RequirePermission("Sales.Edit")]
     [IgnoreAntiforgeryToken]

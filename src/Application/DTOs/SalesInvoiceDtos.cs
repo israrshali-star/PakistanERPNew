@@ -21,7 +21,8 @@ public record SalesInvoiceListItemDto(
     InvoiceType InvoiceType = InvoiceType.SalesInvoice,
     bool? IsPaid = null,
     DateTime? DeliveryChallanEmailedAt = null,
-    decimal? CustomerNetBalance = null);
+    decimal? CustomerNetBalance = null,
+    decimal? RemainingBalance = null);
 
 public record SalesInvoiceLineDto(
     int Id,
@@ -175,3 +176,21 @@ public record SubmittedInvoicePrintListItemDto(
 public record SalesInvoiceBulkPdfRequest(IReadOnlyList<int> InvoiceIds);
 
 public record SalesInvoiceBulkPdfResult(bool Success, string? Message, byte[]? PdfBytes, string? FileName);
+
+public class SalesInvoiceBulkFbrRequest
+{
+    public DateTime? FromDate { get; set; }
+    public DateTime? ToDate { get; set; }
+    public string? CustomerName { get; set; }
+    public string? InvoiceNumber { get; set; }
+}
+
+public record SalesInvoiceBulkFbrFailure(string InvoiceNumber, string Message);
+
+public record SalesInvoiceBulkFbrResult(
+    bool Success,
+    string Message,
+    int SubmittedCount,
+    int FailedCount,
+    int RemainingCount,
+    IReadOnlyList<SalesInvoiceBulkFbrFailure> Failures);

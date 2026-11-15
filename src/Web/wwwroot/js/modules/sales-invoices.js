@@ -5,6 +5,8 @@
     var canEdit = false;
     var canDelete = false;
     var bulkPrintEnabled = false;
+    var bulkFbrEnabled = false;
+    var showPaymentReceipt = false;
     var showSalesListPaymentStatus = false;
     var showGodownChallanEmail = false;
     var showCustomerBalance = false;
@@ -148,6 +150,68 @@
         loadBulkPrintInvoices();
     }
 
+    function initBulkFbrButton(company) {
+        bulkFbrEnabled = canEdit && [2, 4, 5, 6, 7].indexOf(company.id) >= 0;
+        if (bulkFbrEnabled) {
+            $('#btn-submit-all-fbr').removeClass('d-none');
+        }
+    }
+
+    function showBulkFbrMessage(kind, text) {
+        $('#bulk-fbr-message')
+            .removeClass('d-none alert-success alert-warning alert-danger')
+            .addClass(kind === 'success' ? 'alert-success' : kind === 'warning' ? 'alert-warning' : 'alert-danger')
+            .text(text);
+    }
+
+    function submitAllToFbr() {
+        var customer = ($('#filter-customer-name').val() || '').trim();
+        var invoice = ($('#filter-invoice-number').val() || '').trim();
+        var from = $('#filter-from').val();
+        var to = $('#filter-to').val();
+        var scope = (customer || invoice)
+            ? 'matching the customer or invoice search (all pages)'
+            : 'dated ' + (from || '…') + ' to ' + (to || '…') + ' (all pages)';
+
+        if (!confirm('Submit every posted invoice ' + scope + ' that has not been sent to FBR?')) {
+            return;
+        }
+
+        var $btn = $('#btn-submit-all-fbr');
+        $btn.prop('disabled', true).text('Submitting…');
+
+        $.ajax({
+            url: '/api/sales-invoices/submit-all-fbr',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                fromDate: from || null,
+                toDate: to || null,
+                customerName: customer || null,
+                invoiceNumber: invoice || null
+            })
+        })
+            .done(function (res) {
+                var failed = res.failedCount || res.FailedCount || 0;
+                showBulkFbrMessage(
+                    failed > 0 ? 'warning' : 'success',
+                    res.message || res.Message || 'Submitted to FBR.');
+                if (dataTable) {
+                    dataTable.ajax.reload(null, false);
+                }
+                loadBulkPrintInvoices();
+            })
+            .fail(function (xhr) {
+                var body = xhr && xhr.responseJSON;
+                showBulkFbrMessage(
+                    'danger',
+                    (body && (body.message || body.Message)) || 'Could not submit invoices to FBR.');
+            })
+            .always(function () {
+                $btn.prop('disabled', false).html('<i class="fa-solid fa-paper-plane me-1"></i>Submit all to FBR');
+            });
+    }
+
     function initSalesListPaymentColumn(company) {
         showSalesListPaymentStatus = !!(company && company.id === 3);
         if (showSalesListPaymentStatus) {
@@ -172,6 +236,24 @@
 
     function initCompactSalesActions(company) {
         useCompactSalesActions = !!(company && company.id === 3);
+        showPaymentReceipt = useCompactSalesActions;
+    }
+
+    function paymentReceiptHref(row) {
+        var params = new URLSearchParams();
+        params.set('customerId', String(row.customerId));
+        if (row.customerName) {
+            params.set('customerName', row.customerName);
+        }
+        if (row.invoiceNumber) {
+            params.set('invoiceNumber', row.invoiceNumber);
+        }
+        var remaining = Number(row.remainingBalance);
+        if (Number.isFinite(remaining) && remaining >= 1) {
+            params.set('amount', remaining.toFixed(2));
+        }
+        params.set('returnUrl', '/SalesInvoices');
+        return '/CustomerReceipts?' + params.toString();
     }
 
     function renderActionControl(spec) {
@@ -397,7 +479,16 @@
                                 variant: 'outline-success'
                             }));
                         }
-                        if (canEdit && row.canSubmitFbr) {
+                        if (showPaymentReceipt && row.status === 'Posted' && row.invoiceType !== 'CreditNote' && row.customerId) {
+                            parts.push(renderActionControl({
+                                href: paymentReceiptHref(row),
+                                title: 'Payment receipt',
+                                icon: 'fa-solid fa-receipt',
+                                extraClass: 'text-primary',
+                                variant: 'outline-primary'
+                            }));
+                        }
+                        if (canEdit && row.canSubmitFbr && !showPaymentReceipt) {
                             parts.push(renderActionControl({
                                 id: id,
                                 title: 'Submit to FBR',
@@ -510,6 +601,7 @@
         });
         $('#bulk-print-lines').on('change', '.bulk-invoice-check', updateBulkPrintButton);
         $('#btn-bulk-print-pdf').on('click', printSelectedBulkPdf);
+        $('#btn-submit-all-fbr').on('click', submitAllToFbr);
 
         $.getJSON('/api/company/current')
             .done(function (company) {
@@ -517,6 +609,7 @@
                 initSalesListCustomerBalanceColumn(company);
                 initGodownChallanColumn(company);
                 initCompactSalesActions(company);
+                initBulkFbrButton(company);
                 initDataTable();
                 initBulkPrintPanel(company);
             })

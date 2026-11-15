@@ -174,6 +174,13 @@ public static class TradeInvoiceLayout
     public static bool SupportsBulkInvoicePrint(int companyId) =>
         BulkInvoicePrintCompanyIds.Contains(companyId);
 
+    /// <summary>
+    /// Companies 2, 4, 5, 6, and 7 can send every posted invoice still waiting
+    /// on the sales list to FBR in one action.
+    /// </summary>
+    public static bool SupportsBulkFbrSubmit(int companyId) =>
+        BulkInvoicePrintCompanyIds.Contains(companyId);
+
     public static bool ShowsClosingOnlyCustomerBalances(int companyId) =>
         ClosingOnlyCustomerBalanceCompanyIds.Contains(companyId);
 

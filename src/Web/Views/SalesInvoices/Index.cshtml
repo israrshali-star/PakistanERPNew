@@ -17,10 +17,16 @@
         <h4 class="text-primary mb-0">Sales Invoices</h4>
         <p class="text-muted small mb-0">Draft and posted sales invoices</p>
     </div>
-    <a asp-action="Create" class="btn btn-primary btn-sm" permission="Sales.Create">
-        <i class="fa-solid fa-plus me-1"></i>Create Invoice
-    </a>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-outline-primary btn-sm d-none" id="btn-submit-all-fbr">
+            <i class="fa-solid fa-paper-plane me-1"></i>Submit all to FBR
+        </button>
+        <a asp-action="Create" class="btn btn-primary btn-sm" permission="Sales.Create">
+            <i class="fa-solid fa-plus me-1"></i>Create Invoice
+        </a>
+    </div>
 </div>
+<div id="bulk-fbr-message" class="alert d-none mb-3"></div>
 
 <div class="card p-3 mb-3">
     <div class="row g-3 align-items-end">
