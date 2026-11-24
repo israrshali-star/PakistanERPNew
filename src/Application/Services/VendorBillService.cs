@@ -1766,12 +1766,17 @@ public partial class VendorBillService : IVendorBillService
 
     private static decimal ResolveBillTaxRate(decimal? requestTaxRate, decimal vendorDefaultTaxRate)
     {
+        if (vendorDefaultTaxRate > 0m)
+        {
+            return vendorDefaultTaxRate;
+        }
+
         if (requestTaxRate is > 0m)
         {
             return requestTaxRate.Value;
         }
 
-        return vendorDefaultTaxRate > 0m ? vendorDefaultTaxRate : 18m;
+        return 18m;
     }
 
     private async Task RecalculateItemStockFromTransactionsAsync(

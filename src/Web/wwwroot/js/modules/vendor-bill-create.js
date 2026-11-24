@@ -69,8 +69,38 @@
         return value != null && String(value).trim() !== '';
     }
 
+    function formatTaxRate(rate) {
+        var value = parseFloat(rate);
+        if (isNaN(value)) {
+            return '';
+        }
+
+        return String(Math.round(value * 100) / 100).replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
+    }
+
+    function applyTaxRate(rate) {
+        var value = parseFloat(rate);
+        if (isNaN(value) || value < 0) {
+            return;
+        }
+
+        $('#tax-rate').val(formatTaxRate(value));
+        recalcTotals();
+    }
+
+    function vendorTaxRate(vendor) {
+        if (!vendor) {
+            return null;
+        }
+
+        var rate = vendor.defaultTaxRate != null ? vendor.defaultTaxRate : vendor.DefaultTaxRate;
+        var value = parseFloat(rate);
+        return isNaN(value) || value <= 0 ? null : value;
+    }
+
     function updateTaxRateLabel() {
-        // Tax rate is resolved on the server from vendor/company settings.
+        var taxRate = getBillTaxRate();
+        $('#sales-tax-label').text(taxRate > 0 ? ('Sales Tax @ ' + formatTaxRate(taxRate) + '%') : 'Sales Tax');
     }
 
     function getTaxableSubtotal() {
@@ -204,7 +234,7 @@
             id: id,
             vendorCode: item.vendorCode,
             vendorName: item.vendorName,
-            defaultTaxRate: item.defaultTaxRate
+            defaultTaxRate: item.defaultTaxRate != null ? item.defaultTaxRate : item.DefaultTaxRate
         };
         var index = vendors.findIndex(function (v) { return v.id === id; });
         if (index >= 0) {
@@ -216,12 +246,29 @@
 
     function onVendorChange() {
         var vendorId = parseInt($('#vendor-id').val(), 10);
-        var vendor = vendors.find(function (v) { return v.id === vendorId; });
-
-        if (vendor && vendor.defaultTaxRate != null && vendor.defaultTaxRate > 0) {
-            $('#tax-rate').val(vendor.defaultTaxRate);
-            recalcTotals();
+        if (!vendorId) {
+            return;
         }
+
+        var vendor = vendors.find(function (v) { return v.id === vendorId; });
+        var cachedRate = vendorTaxRate(vendor);
+        if (cachedRate != null) {
+            applyTaxRate(cachedRate);
+            return;
+        }
+
+        $.getJSON('/api/lookup/search', { entity: 'vendor', id: vendorId }).done(function (data) {
+            var item = data.results && data.results[0];
+            if (!item || parseInt(item.id, 10) !== vendorId) {
+                return;
+            }
+
+            cacheVendor(item);
+            var rate = vendorTaxRate(item);
+            if (rate != null) {
+                applyTaxRate(rate);
+            }
+        });
     }
 
     function getEditId() {

@@ -154,7 +154,12 @@
                     <td class="text-end text-currency">@Model.SubTotal.ToString("N2")</td>
                 </tr>
                 <tr>
-                    <td colspan="6" class="text-end">Sales Tax</td>
+                    @{
+                        var salesTaxRate = Model.SubTotal > 0m
+                            ? Math.Round(Model.TaxAmount * 100m / Model.SubTotal, 2, MidpointRounding.AwayFromZero)
+                            : 0m;
+                    }
+                    <td colspan="6" class="text-end">Sales Tax@(salesTaxRate > 0m ? $" @ {salesTaxRate:0.##}%" : "")</td>
                     <td class="text-end text-currency">@Model.TaxAmount.ToString("N2")</td>
                 </tr>
                 @if (Model.WithholdingTaxAmount > 0 || Model.WithholdingTaxRate > 0)
