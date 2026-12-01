@@ -30,6 +30,8 @@ public class TradeInvoicePdfService : ITradeInvoicePdfService
                 page.Margin(24);
                 page.DefaultTextStyle(x => x.FontSize(9).FontFamily(fontFamily));
 
+                AbTradingBranding.ApplyWatermark(page);
+
                 page.Content().Column(column =>
                 {
                     column.Item().Element(c => ComposeHeader(c, model, labels));
@@ -48,8 +50,8 @@ public class TradeInvoicePdfService : ITradeInvoicePdfService
             {
                 row.RelativeItem().Column(left =>
                 {
-                    left.Item().Text(model.SellerName.ToUpperInvariant()).Bold().FontSize(14)
-                        .Underline();
+                    left.Item().Width(200).Image(AbTradingBranding.Logo);
+
                     left.Item().PaddingTop(8).Text(model.CustomerName).FontSize(10);
                 });
 
@@ -83,12 +85,12 @@ public class TradeInvoicePdfService : ITradeInvoicePdfService
         {
             table.ColumnsDefinition(columns =>
             {
-                columns.RelativeColumn(3.6f);
-                columns.RelativeColumn(2.0f);
-                columns.ConstantColumn(40);
-                columns.ConstantColumn(42);
-                columns.ConstantColumn(48);
-                columns.ConstantColumn(56);
+                columns.RelativeColumn(3.2f);
+                columns.RelativeColumn(1.5f);
+                columns.ConstantColumn(58);
+                columns.ConstantColumn(72);
+                columns.ConstantColumn(62);
+                columns.ConstantColumn(84);
             });
 
             table.Header(header =>
@@ -103,19 +105,19 @@ public class TradeInvoicePdfService : ITradeInvoicePdfService
 
             foreach (var line in model.Lines)
             {
-                table.Cell().Element(BodyCell).Text(line.Description);
-                table.Cell().Element(BodyCell).Text(line.CartonDescription ?? string.Empty);
-                table.Cell().Element(BodyCell).AlignRight().Text(FormatQty(line.Cartons));
-                table.Cell().Element(BodyCell).AlignRight().Text(FormatQty(line.Quantity));
-                table.Cell().Element(BodyCell).AlignRight().Text(TradeInvoiceLayout.FormatAmount(line.Rate));
-                table.Cell().Element(BodyCell).AlignRight().Text(TradeInvoiceLayout.FormatAmount(line.Amount));
+                TextCell(table.Cell(), line.Description);
+                TextCell(table.Cell(), line.CartonDescription ?? string.Empty);
+                NumberCell(table.Cell(), FormatQty(line.Cartons));
+                NumberCell(table.Cell(), FormatQty(line.Quantity));
+                NumberCell(table.Cell(), TradeInvoiceLayout.FormatAmount(line.Rate));
+                NumberCell(table.Cell(), TradeInvoiceLayout.FormatAmount(line.Amount));
             }
 
-            table.Cell().ColumnSpan(2).Element(TotalCell).Text(labels.Total).Bold();
-            table.Cell().Element(TotalCell).AlignRight().Text(FormatQty(totalCartons)).Bold();
-            table.Cell().Element(TotalCell).AlignRight().Text(FormatQty(totalQty)).Bold();
-            table.Cell().Element(TotalCell).Text(string.Empty);
-            table.Cell().Element(TotalCell).AlignRight().Text(TradeInvoiceLayout.FormatAmount(totalAmount)).Bold();
+            TextCell(table.Cell().ColumnSpan(2), labels.Total, bold: true);
+            NumberCell(table.Cell(), FormatQty(totalCartons), bold: true);
+            NumberCell(table.Cell(), FormatQty(totalQty), bold: true);
+            TextCell(table.Cell(), string.Empty);
+            NumberCell(table.Cell(), TradeInvoiceLayout.FormatAmount(totalAmount), bold: true);
         });
     }
 
@@ -131,17 +133,17 @@ public class TradeInvoicePdfService : ITradeInvoicePdfService
                     .FontSize(11);
             });
 
-            row.ConstantItem(180).Border(1).BorderColor(BorderGray).Padding(8).Column(right =>
+            row.ConstantItem(210).Border(1).BorderColor(BorderGray).Padding(8).Column(right =>
             {
                 right.Item().Row(r =>
                 {
                     r.RelativeItem().Text($"{labels.SalesTax} ({TradeInvoiceLayout.FormatTaxRatePrecise(model.TaxRateDisplay)}%)");
-                    r.ConstantItem(70).AlignRight().Text($"PKR {TradeInvoiceLayout.FormatAmount(model.TaxAmount)}");
+                    r.ConstantItem(96).AlignRight().Text($"PKR {TradeInvoiceLayout.FormatAmount(model.TaxAmount)}");
                 });
                 right.Item().PaddingTop(8).Row(r =>
                 {
                     r.RelativeItem().Text(labels.Total).Bold();
-                    r.ConstantItem(70).AlignRight().Text($"PKR {TradeInvoiceLayout.FormatAmount(model.NetTotal)}").Bold();
+                    r.ConstantItem(96).AlignRight().Text($"PKR {TradeInvoiceLayout.FormatAmount(model.NetTotal)}").Bold();
                 });
             });
         });
@@ -149,15 +151,39 @@ public class TradeInvoicePdfService : ITradeInvoicePdfService
 
     private static void HeaderCell(IContainer container, string text)
     {
-        container.Border(1).BorderColor(BorderGray).Background(Colors.Grey.Lighten4).Padding(4)
-            .Text(text).SemiBold().FontSize(8);
+        container.Border(1).BorderColor(BorderGray).Background(Colors.Grey.Lighten4)
+            .PaddingVertical(5).PaddingHorizontal(3)
+            .AlignMiddle()
+            .Text(text).SemiBold().FontSize(8).LineHeight(1.15f);
     }
 
-    private static IContainer BodyCell(IContainer container) =>
-        container.Border(1).BorderColor(BorderGray).Padding(4).DefaultTextStyle(x => x.FontSize(8));
+    private static void TextCell(IContainer container, string text, bool bold = false)
+    {
+        var item = container.Border(1).BorderColor(BorderGray)
+            .PaddingVertical(4).PaddingHorizontal(3)
+            .AlignMiddle()
+            .Text(text).FontSize(8).LineHeight(1.15f);
+        if (bold)
+        {
+            item.Bold();
+        }
+    }
 
-    private static IContainer TotalCell(IContainer container) =>
-        container.Border(1).BorderColor(BorderGray).Padding(4);
+    private static void NumberCell(IContainer container, string text, bool bold = false)
+    {
+        container.Border(1).BorderColor(BorderGray)
+            .PaddingVertical(5).PaddingHorizontal(3)
+            .AlignMiddle()
+            .Text(block =>
+            {
+                block.AlignRight();
+                var span = block.Span(text).FontSize(8);
+                if (bold)
+                {
+                    span.Bold();
+                }
+            });
+    }
 
     private static string FormatQty(decimal value) =>
         value % 1 == 0 ? ((int)value).ToString() : value.ToString("N2", TradeInvoiceLayout.NumberCulture);

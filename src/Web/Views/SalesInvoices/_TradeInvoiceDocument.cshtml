@@ -18,10 +18,11 @@
     var totalAmount = Model.Lines.Sum(l => TradeInvoiceLayout.LineAmountExTax(l.Quantity, l.Price, l.Discount));
 }
 
-<div class="trade-invoice-doc" id="trade-invoice-document">
+<div class="trade-invoice-doc is-ab-trading" id="trade-invoice-document">
+    <img class="ab-trading-watermark" src="~/images/ab-trading-logo.png" alt="" />
     <div class="trade-invoice-header">
         <div>
-            <div class="trade-company-name">@(Model.SellerCompanyName ?? "—")</div>
+            <img class="ab-trading-header-logo" src="~/images/ab-trading-logo.png" alt="AB TRADING" />
             <div class="trade-customer-name">@Model.CustomerName</div>
         </div>
         <div class="trade-meta-box">
@@ -42,9 +43,9 @@
                 <tr>
                     <th class="trade-col-desc">Description</th>
                     <th class="trade-col-ctn-desc">CTN Description</th>
-                    <th class="text-end trade-col-num">No of Ctn</th>
-                    <th class="text-end trade-col-num">QTY</th>
-                    <th class="text-end trade-col-num">Rate</th>
+                    <th class="text-end trade-col-ctn">No of Ctn</th>
+                    <th class="text-end trade-col-qty">QTY</th>
+                    <th class="text-end trade-col-rate">Rate</th>
                     <th class="text-end trade-col-amt">Amount</th>
                 </tr>
             </thead>
@@ -60,9 +61,9 @@
                     <tr>
                         <td class="trade-col-desc">@description</td>
                         <td class="trade-col-ctn-desc">@(line.CartonDescription ?? "")</td>
-                        <td class="text-end trade-col-num">@line.Cartons.ToString("N2")</td>
-                        <td class="text-end trade-col-num">@line.Quantity.ToString("N2")</td>
-                        <td class="text-end trade-col-num">@TradeInvoiceLayout.FormatAmount(line.Price)</td>
+                        <td class="text-end trade-col-ctn">@line.Cartons.ToString("N2")</td>
+                        <td class="text-end trade-col-qty">@line.Quantity.ToString("N2")</td>
+                        <td class="text-end trade-col-rate">@TradeInvoiceLayout.FormatAmount(line.Price)</td>
                         <td class="text-end trade-col-amt">@TradeInvoiceLayout.FormatAmount(amount)</td>
                     </tr>
                 }
@@ -70,10 +71,10 @@
             <tfoot>
                 <tr class="trade-total-row">
                     <td colspan="2" class="fw-bold">Total</td>
-                    <td class="text-end fw-bold">@totalCartons.ToString("N2")</td>
-                    <td class="text-end fw-bold">@totalQty.ToString("N2")</td>
-                    <td></td>
-                    <td class="text-end fw-bold">@TradeInvoiceLayout.FormatAmount(totalAmount)</td>
+                    <td class="text-end fw-bold trade-col-ctn">@totalCartons.ToString("N2")</td>
+                    <td class="text-end fw-bold trade-col-qty">@totalQty.ToString("N2")</td>
+                    <td class="trade-col-rate"></td>
+                    <td class="text-end fw-bold trade-col-amt">@TradeInvoiceLayout.FormatAmount(totalAmount)</td>
                 </tr>
             </tfoot>
         </table>

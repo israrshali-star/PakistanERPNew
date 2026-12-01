@@ -57,6 +57,7 @@
 .trade-invoice-table td {
     border-color: #333 !important;
     vertical-align: top;
+    line-height: 1.35;
 }
 
 .trade-invoice-table th {
@@ -65,23 +66,34 @@
 }
 
 .trade-invoice-table .trade-col-desc {
-    width: 40%;
-    white-space: nowrap;
+    width: 28%;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .trade-invoice-table .trade-col-ctn-desc {
-    width: 24%;
+    width: 16%;
     white-space: normal;
-    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 
-.trade-invoice-table .trade-col-num {
-    width: 9%;
+.trade-invoice-table .trade-col-ctn {
+    width: 12%;
+    white-space: nowrap;
+}
+
+.trade-invoice-table .trade-col-qty {
+    width: 14%;
+    white-space: nowrap;
+}
+
+.trade-invoice-table .trade-col-rate {
+    width: 12%;
     white-space: nowrap;
 }
 
 .trade-invoice-table .trade-col-amt {
-    width: 13%;
+    width: 18%;
     white-space: nowrap;
 }
 
@@ -112,14 +124,19 @@
 }
 
 .trade-summary-box {
-    min-width: 220px;
+    min-width: 260px;
 }
 
 .trade-summary-row {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
     gap: 1rem;
     margin-bottom: 0.35rem;
+}
+
+.trade-summary-row span:last-child {
+    white-space: nowrap;
 }
 
 .trade-summary-total {
@@ -133,5 +150,32 @@
     .trade-invoice-doc {
         border: none;
         padding: 0;
+        overflow: visible !important;
+    }
+
+    .trade-invoice-doc .table-responsive {
+        overflow: visible !important;
+        position: static !important;
+    }
+
+    .trade-invoice-table {
+        border-collapse: collapse;
+        width: 100%;
+    }
+
+    .trade-invoice-table th,
+    .trade-invoice-table td {
+        overflow: hidden;
+        line-height: 1.2;
+        padding-top: 3px;
+        padding-bottom: 3px;
+    }
+
+    .trade-invoice-table .trade-col-ctn,
+    .trade-invoice-table .trade-col-qty,
+    .trade-invoice-table .trade-col-rate,
+    .trade-invoice-table .trade-col-amt {
+        white-space: nowrap;
+        overflow: hidden;
     }
 }

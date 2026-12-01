@@ -28,7 +28,8 @@ public record CustomerReceiptPdfDto(
     bool UseUrdu = false,
     decimal? RemainingBalance = null,
     IReadOnlyList<CustomerReceiptInvoiceLineDto>? InvoicesPaid = null,
-    bool UseLandscape = false);
+    bool UseLandscape = false,
+    int CompanyId = 0);
 
 public record CustomerReceiptShareInfoDto(
     int ReceiptId,

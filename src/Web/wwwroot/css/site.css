@@ -637,3 +637,55 @@ body.app-body {
     display: flex;
     align-items: center;
 }
+
+.is-ab-trading {
+    position: relative;
+    overflow: visible;
+    background: #fff;
+}
+
+.ab-trading-watermark {
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    width: 74%;
+    max-width: 540px;
+    height: auto;
+    transform: translate(-50%, -50%);
+    opacity: 0.16;
+    pointer-events: none;
+    z-index: 0;
+    user-select: none;
+}
+
+.is-ab-trading > :not(.ab-trading-watermark) {
+    position: relative;
+    z-index: 1;
+}
+
+.is-ab-trading > .table-responsive {
+    position: static;
+    z-index: auto;
+}
+
+.ab-trading-header-logo {
+    display: block;
+    height: 72px;
+    width: auto;
+    max-width: 280px;
+    margin: 0 0 0.35rem;
+    object-fit: contain;
+}
+
+@media print {
+    .is-ab-trading {
+        overflow: visible !important;
+    }
+
+    .is-ab-trading,
+    .ab-trading-watermark,
+    .ab-trading-header-logo {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}

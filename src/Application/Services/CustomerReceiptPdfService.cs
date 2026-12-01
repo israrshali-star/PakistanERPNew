@@ -33,12 +33,26 @@ public class CustomerReceiptPdfService : ICustomerReceiptPdfService
                 page.Margin(12);
                 page.DefaultTextStyle(x => x.FontSize(9).FontFamily(fontFamily));
 
+                var branded = AbTradingBranding.Applies(model.CompanyId);
+                if (branded)
+                {
+                    AbTradingBranding.ApplyWatermark(page);
+                }
+
                 page.Content().Column(column =>
                 {
                     column.Item().Row(row =>
                     {
-                        row.RelativeItem().AlignLeft().Text(model.CompanyName).FontSize(10);
-                        row.RelativeItem().AlignRight().Text(labels.PaymentReceipt).Bold().FontSize(13);
+                        if (branded)
+                        {
+                            row.ConstantItem(168).AlignLeft().AlignMiddle().Image(AbTradingBranding.Logo);
+                        }
+                        else
+                        {
+                            row.RelativeItem().AlignLeft().AlignMiddle().Text(model.CompanyName).FontSize(10);
+                        }
+
+                        row.RelativeItem().AlignRight().AlignMiddle().Text(labels.PaymentReceipt).Bold().FontSize(13);
                     });
 
                     column.Item().PaddingTop(8).Element(c => ComposeReceivedFromBox(c, model, labels));
