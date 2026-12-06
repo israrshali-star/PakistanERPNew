@@ -45,7 +45,7 @@ public class CustomerReceiptPdfService : ICustomerReceiptPdfService
                     {
                         if (branded)
                         {
-                            row.ConstantItem(168).AlignLeft().AlignMiddle().Image(AbTradingBranding.Logo);
+                            row.ConstantItem(92).AlignLeft().AlignMiddle().Image(AbTradingBranding.Logo);
                         }
                         else
                         {

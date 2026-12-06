@@ -648,11 +648,11 @@ body.app-body {
     position: absolute;
     left: 50%;
     top: 46%;
-    width: 74%;
-    max-width: 540px;
+    width: 42%;
+    max-width: 260px;
     height: auto;
     transform: translate(-50%, -50%);
-    opacity: 0.16;
+    opacity: 0.12;
     pointer-events: none;
     z-index: 0;
     user-select: none;
@@ -670,9 +670,9 @@ body.app-body {
 
 .ab-trading-header-logo {
     display: block;
-    height: 72px;
+    height: 36px;
     width: auto;
-    max-width: 280px;
+    max-width: 148px;
     margin: 0 0 0.35rem;
     object-fit: contain;
 }

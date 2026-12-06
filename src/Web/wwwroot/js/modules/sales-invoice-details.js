@@ -50,7 +50,7 @@
 
         if ($detail.data('can-post') === true) {
             $('#btn-post-invoice').on('click', function () {
-                if (!confirm('Post this invoice to the general ledger?')) {
+                if (!confirm('Approve this invoice and post it to the general ledger?')) {
                     return;
                 }
                 postAction('/post', 'Invoice posted to GL.');

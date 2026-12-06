@@ -22,7 +22,7 @@ public static class AbTradingBranding
         page.Background()
             .AlignCenter()
             .AlignMiddle()
-            .Width(400)
+            .Width(210)
             .Image(Watermark);
     }
 

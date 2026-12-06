@@ -409,9 +409,14 @@
                 },
                 {
                     data: 'status',
-                    render: function (d) {
+                    render: function (d, type, row) {
                         var cls = d === 'Posted' ? 'bg-success' : d === 'Cancelled' ? 'bg-danger' : 'bg-secondary';
-                        return '<span class="badge ' + cls + '">' + escapeHtml(d) + '</span>';
+                        var html = '<span class="badge ' + cls + '">' + escapeHtml(d) + '</span>';
+                        if (canEdit && row.canPost) {
+                            html += ' <button type="button" class="btn btn-success btn-sm py-0 px-2 ms-1 btn-post-invoice" data-id="' + row.id + '" title="Approve">' +
+                                '<i class="fa-solid fa-check"></i></button>';
+                        }
+                        return html;
                     }
                 },
                 {
@@ -445,13 +450,22 @@
                     className: 'text-end text-nowrap',
                     width: '1%',
                     render: function (id, type, row) {
-                        var parts = [
-                            renderActionControl({
-                                href: '/SalesInvoices/Details/' + id,
-                                title: 'View',
-                                icon: 'fa-solid fa-eye'
-                            })
-                        ];
+                        var parts = [];
+                        if (canEdit && row.canPost) {
+                            parts.push(renderActionControl({
+                                id: id,
+                                title: 'Approve',
+                                icon: 'fa-solid fa-check',
+                                actionClass: 'btn-post-invoice',
+                                extraClass: 'text-success',
+                                variant: 'outline-success'
+                            }));
+                        }
+                        parts.push(renderActionControl({
+                            href: '/SalesInvoices/Details/' + id,
+                            title: 'View',
+                            icon: 'fa-solid fa-eye'
+                        }));
 
                         if (row.customerId && !useCompactSalesActions) {
                             parts.push(renderActionControl({
@@ -467,16 +481,6 @@
                                 title: 'Edit draft',
                                 icon: 'fa-solid fa-pen',
                                 variant: 'outline-primary'
-                            }));
-                        }
-                        if (canEdit && row.canPost) {
-                            parts.push(renderActionControl({
-                                id: id,
-                                title: 'Post to GL',
-                                icon: 'fa-solid fa-book',
-                                actionClass: 'btn-post-invoice',
-                                extraClass: 'text-success',
-                                variant: 'outline-success'
                             }));
                         }
                         if (showPaymentReceipt && row.status === 'Posted' && row.invoiceType !== 'CreditNote' && row.customerId) {
@@ -620,7 +624,7 @@
             });
 
         $('#sales-invoices-table').on('click', '.btn-post-invoice', function () {
-            runInvoiceAction($(this).data('id'), '/post', 'Post this invoice to the general ledger?', true);
+            runInvoiceAction($(this).data('id'), '/post', 'Approve this invoice and post it to the general ledger?', true);
         });
 
         $('#sales-invoices-table').on('click', '.btn-submit-fbr', function () {

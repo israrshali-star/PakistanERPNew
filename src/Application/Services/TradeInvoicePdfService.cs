@@ -50,7 +50,7 @@ public class TradeInvoicePdfService : ITradeInvoicePdfService
             {
                 row.RelativeItem().Column(left =>
                 {
-                    left.Item().Width(200).Image(AbTradingBranding.Logo);
+                    left.Item().Width(108).Image(AbTradingBranding.Logo);
 
                     left.Item().PaddingTop(8).Text(model.CustomerName).FontSize(10);
                 });
