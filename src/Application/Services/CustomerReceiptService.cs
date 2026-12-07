@@ -660,10 +660,10 @@ public partial class CustomerReceiptService : ICustomerReceiptService
         await TryAuditAsync("MarkChequeReturned", entity.Id.ToString(), null, reason, cancellationToken);
 
         var dto = await GetByIdAsync(entity.Id, cancellationToken);
-        return new CustomerReceiptSaveResult(
-            true,
-            "Cheque marked as returned. Reverse GL entry posted and customer balance restored.",
-            dto);
+        var message = companyId == TradeInvoiceLayout.TradeInvoiceCompanyId
+            ? "Cheque marked as returned and removed from undeposited funds."
+            : "Cheque marked as returned. Reverse GL entry posted and customer balance restored.";
+        return new CustomerReceiptSaveResult(true, message, dto);
     }
 
     private async Task<CustomerReceiptSaveResult> ValidateSaveRequestAsync(

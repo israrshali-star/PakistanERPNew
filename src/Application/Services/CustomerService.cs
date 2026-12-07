@@ -628,6 +628,11 @@ public partial class CustomerService : ICustomerService
 
             if (CustomerReceiptBalanceRules.IsChequeReturned(receipt.Status))
             {
+                if (companyId == TradeInvoiceLayout.TradeInvoiceCompanyId)
+                {
+                    continue;
+                }
+
                 var returnedRef = !string.IsNullOrWhiteSpace(receipt.ChequeNumber)
                     ? receipt.ChequeNumber.Trim()
                     : receipt.ReceiptNumber;

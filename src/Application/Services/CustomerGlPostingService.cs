@@ -270,6 +270,11 @@ public partial class CustomerGlPostingService : ICustomerGlPostingService
         CustomerReceipt receipt,
         CancellationToken cancellationToken = default)
     {
+        if (receipt.CompanyId == TradeInvoiceLayout.TradeInvoiceCompanyId)
+        {
+            return await PostTradeInvoiceChequeReturnAsync(receipt, cancellationToken);
+        }
+
         var companyId = receipt.CompanyId;
         var amount = Math.Round(receipt.Amount, 2);
 
@@ -381,6 +386,119 @@ public partial class CustomerGlPostingService : ICustomerGlPostingService
         }
 
         return postResult;
+    }
+
+    /// <summary>
+    /// Company 3 other-bank cheques sit in Undeposited Funds until clearance.
+    /// A return clears that account and the bank deposit. It does not debit the customer.
+    /// </summary>
+    private async Task<GlPostingResult> PostTradeInvoiceChequeReturnAsync(
+        CustomerReceipt receipt,
+        CancellationToken cancellationToken)
+    {
+        var companyId = receipt.CompanyId;
+        var amount = Math.Round(receipt.Amount, 2);
+
+        await RemoveJournalByReferenceAsync(
+            companyId,
+            ReferenceTypes.CustomerReceipt,
+            receipt.Id,
+            cancellationToken);
+
+        if (amount <= 0m || !receipt.DepositedBankTransactionId.HasValue)
+        {
+            return new GlPostingResult(true, null);
+        }
+
+        var deposit = await _unitOfWork.Repository<BankTransaction>()
+            .Query()
+            .Where(bt => bt.Id == receipt.DepositedBankTransactionId.Value
+                         && bt.CompanyId == companyId
+                         && !bt.IsDeleted)
+            .Select(bt => new { bt.Id, bt.ChartOfAccountId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (deposit is null)
+        {
+            return new GlPostingResult(true, null);
+        }
+
+        var depositJournalOpen = await _unitOfWork.Repository<JournalEntry>()
+            .Query()
+            .AnyAsync(j =>
+                j.CompanyId == companyId
+                && j.ReferenceType == ReferenceTypes.BankTransaction
+                && j.ReferenceId == deposit.Id
+                && j.Status == JournalStatus.Posted
+                && !j.IsDeleted,
+                cancellationToken);
+
+        if (!depositJournalOpen)
+        {
+            return new GlPostingResult(true, null);
+        }
+
+        var undepositedId = await _bankGlPosting.EnsureUndepositedFundsAccountAsync(companyId, cancellationToken);
+        if (!undepositedId.HasValue)
+        {
+            return new GlPostingResult(false, "Undeposited Funds account could not be resolved.");
+        }
+
+        var chequeRef = string.IsNullOrWhiteSpace(receipt.ChequeNumber)
+            ? receipt.ReceiptNumber.Trim()
+            : receipt.ChequeNumber.Trim();
+        var memo = JournalDocumentMemo.WithNotes($"Cheque returned — {chequeRef}", receipt.Notes);
+
+        var postResult = await CreatePostedJournalAsync(
+            companyId,
+            DateTime.UtcNow,
+            $"Cheque returned {receipt.ReceiptNumber}",
+            ReferenceTypes.CustomerReceipt,
+            receipt.Id,
+            [
+                CreateLine(undepositedId.Value, amount, 0m, memo),
+                CreateLine(deposit.ChartOfAccountId, 0m, amount, memo)
+            ],
+            cancellationToken);
+
+        if (!postResult.Success)
+        {
+            return postResult;
+        }
+
+        await AdjustBankBalanceByCoaAsync(companyId, deposit.ChartOfAccountId, -amount, cancellationToken);
+        return postResult;
+    }
+
+    private async Task AdjustBankBalanceByCoaAsync(
+        int companyId,
+        int chartOfAccountId,
+        decimal delta,
+        CancellationToken cancellationToken)
+    {
+        if (delta == 0m)
+        {
+            return;
+        }
+
+        var bank = await _unitOfWork.Repository<Bank>()
+            .Query(asNoTracking: false)
+            .FirstOrDefaultAsync(
+                b => b.CompanyId == companyId
+                     && b.ChartOfAccountId == chartOfAccountId
+                     && !b.IsDeleted,
+                cancellationToken);
+
+        if (bank is null)
+        {
+            return;
+        }
+
+        bank.CurrentBalance = Math.Round(bank.CurrentBalance + delta, 2);
+        bank.UpdatedAt = DateTime.UtcNow;
+        bank.UpdatedBy = _currentUser.UserName;
+        _unitOfWork.Repository<Bank>().Update(bank);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<GlPostingResult> RemoveCustomerReceiptAsync(

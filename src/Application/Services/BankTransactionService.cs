@@ -470,6 +470,7 @@ public class BankTransactionService : IBankTransactionService
                 && !r.IsDeleted
                 && r.PaymentMethod == PaymentMethod.Cheque
                 && r.ChequeBankType != ChequeBankType.SameBank
+                && r.Status != CustomerReceiptStatus.Returned
                 && r.ClearedAt == null
                 && !r.IsDeposited
                 && r.Amount > 0m)
@@ -1043,6 +1044,7 @@ public class BankTransactionService : IBankTransactionService
                 && distinctIds.Contains(r.Id)
                 && r.PaymentMethod == PaymentMethod.Cheque
                 && r.ChequeBankType != ChequeBankType.SameBank
+                && r.Status != CustomerReceiptStatus.Returned
                 && r.ClearedAt == null
                 && !r.IsDeposited
                 && r.Amount > 0m)
