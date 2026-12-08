@@ -271,6 +271,56 @@ public partial class SalesInvoiceService : ISalesInvoiceService
         return new NextInvoiceNumberDto(TradeInvoiceLayout.FormatInvoiceNumber(max + 1, companyId));
     }
 
+    /// <summary>
+    /// Keeps a typed number when it is free. When two users are given the same INV- number,
+    /// the later save takes the next free number instead of failing.
+    /// </summary>
+    private async Task<string?> AllocateInvoiceNumberAsync(
+        int companyId,
+        string requestedNumber,
+        CancellationToken cancellationToken)
+    {
+        var candidate = requestedNumber.Trim();
+        if (!IsAutoInvoiceNumber(candidate))
+        {
+            var taken = await _unitOfWork.Repository<SalesInvoice>()
+                .Query()
+                .AnyAsync(i => i.CompanyId == companyId && i.InvoiceNumber == candidate, cancellationToken);
+            return taken ? null : candidate;
+        }
+
+        for (var attempt = 0; attempt < 25; attempt++)
+        {
+            var taken = await _unitOfWork.Repository<SalesInvoice>()
+                .Query()
+                .AnyAsync(i => i.CompanyId == companyId && i.InvoiceNumber == candidate, cancellationToken);
+            if (!taken)
+            {
+                return candidate;
+            }
+
+            candidate = (await GenerateNextInvoiceNumberAsync(cancellationToken)).InvoiceNumber;
+        }
+
+        return candidate;
+    }
+
+    private static bool IsAutoInvoiceNumber(string invoiceNumber) =>
+        InvoiceNumberRegex().IsMatch(invoiceNumber.Trim());
+
+    private static bool IsDuplicateInvoiceNumber(DbUpdateException exception)
+    {
+        for (var inner = exception.InnerException; inner is not null; inner = inner.InnerException)
+        {
+            if (inner.Message.Contains("UX_SalesInvoices_Number", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public async Task<IReadOnlyList<SalesInvoiceCustomerLookupDto>> GetCustomerLookupsAsync(
         CancellationToken cancellationToken = default)
     {
@@ -394,15 +444,11 @@ public partial class SalesInvoiceService : ISalesInvoiceService
             return new SalesInvoiceSaveResult(false, "Customer not found.", null);
         }
 
-        var invoiceNumber = string.IsNullOrWhiteSpace(request.InvoiceNumber)
+        var requestedNumber = string.IsNullOrWhiteSpace(request.InvoiceNumber)
             ? (await GenerateNextInvoiceNumberAsync(cancellationToken)).InvoiceNumber
             : request.InvoiceNumber.Trim();
-
-        var numberExists = await _unitOfWork.Repository<SalesInvoice>()
-            .Query()
-            .AnyAsync(i => i.CompanyId == companyId && i.InvoiceNumber == invoiceNumber, cancellationToken);
-
-        if (numberExists)
+        var invoiceNumber = await AllocateInvoiceNumberAsync(companyId, requestedNumber, cancellationToken);
+        if (invoiceNumber is null)
         {
             return new SalesInvoiceSaveResult(false, "Invoice number already exists.", null);
         }
@@ -496,10 +542,63 @@ public partial class SalesInvoiceService : ISalesInvoiceService
             CreatedBy = _currentUser.UserName ?? "system"
         };
 
+        const int maxSaveAttempts = 5;
+        var saved = false;
         try
         {
             await _unitOfWork.Repository<SalesInvoice>().AddAsync(entity, cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            for (var attempt = 1; attempt <= maxSaveAttempts; attempt++)
+            {
+                entity.InvoiceNumber = invoiceNumber;
+                try
+                {
+                    await _unitOfWork.SaveChangesAsync(cancellationToken);
+                    saved = true;
+                    break;
+                }
+                catch (DbUpdateException ex) when (
+                    attempt < maxSaveAttempts
+                    && IsAutoInvoiceNumber(invoiceNumber)
+                    && IsDuplicateInvoiceNumber(ex))
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "Invoice number {InvoiceNumber} was saved by another user. Assigning the next number.",
+                        invoiceNumber);
+                    var nextNumber = await AllocateInvoiceNumberAsync(
+                        companyId,
+                        (await GenerateNextInvoiceNumberAsync(cancellationToken)).InvoiceNumber,
+                        cancellationToken);
+                    if (nextNumber is null
+                        || string.Equals(nextNumber, invoiceNumber, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var match = InvoiceNumberRegex().Match(invoiceNumber);
+                        if (!match.Success || !int.TryParse(match.Groups[1].Value, out var sequence))
+                        {
+                            throw;
+                        }
+
+                        nextNumber = await AllocateInvoiceNumberAsync(
+                            companyId,
+                            TradeInvoiceLayout.FormatInvoiceNumber(sequence + 1, companyId),
+                            cancellationToken);
+                    }
+
+                    if (nextNumber is null
+                        || string.Equals(nextNumber, invoiceNumber, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw;
+                    }
+
+                    invoiceNumber = nextNumber;
+                }
+            }
+
+            if (!saved)
+            {
+                return new SalesInvoiceSaveResult(false, "Invoice number already exists.", null);
+            }
 
             foreach (var line in lineBuild.Lines)
             {
@@ -524,7 +623,10 @@ public partial class SalesInvoiceService : ISalesInvoiceService
             _logger.LogWarning(ex, "Audit log failed for sales invoice {InvoiceId}", entity.Id);
         }
 
-        return new SalesInvoiceSaveResult(true, null, entity.Id);
+        var savedMessage = string.Equals(requestedNumber, entity.InvoiceNumber, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : $"Invoice number {requestedNumber} was already used. This invoice was saved as {entity.InvoiceNumber}.";
+        return new SalesInvoiceSaveResult(true, savedMessage, entity.Id);
     }
 
     public async Task<SalesInvoiceSaveResult> UpdateAsync(

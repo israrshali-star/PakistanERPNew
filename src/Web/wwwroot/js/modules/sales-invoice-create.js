@@ -980,6 +980,10 @@
                 }
 
                 var invoiceId = result && (result.invoiceId || result.InvoiceId);
+                var savedNotice = result && (result.message || result.Message);
+                if (savedNotice) {
+                    window.alert(savedNotice);
+                }
                 if (!invoiceId) {
                     window.location.href = '/SalesInvoices';
                     return;
