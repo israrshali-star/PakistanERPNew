@@ -796,7 +796,8 @@
             window.initPaAjaxSelect2($('#receipt-bank-id, #same-bank-id'), {
                 entity: 'bank',
                 dropdownParent: '#receiptModal',
-                placeholder: 'Type to search bank'
+                placeholder: 'Type to search bank or cash',
+                limit: 100
             });
         }
 

@@ -156,8 +156,8 @@ public class BankService : IBankService
     public async Task<IReadOnlyList<BankLookupDto>> GetActiveBankLookupsAsync(
         CancellationToken cancellationToken = default)
     {
+        await EnsureCashAndBankAccountsLinkedAsync(cancellationToken);
         var companyId = _currentCompany.GetRequiredCompanyId();
-        await SyncBanksFromCashAndBankAccountsAsync(companyId, cancellationToken);
 
         var banks = await _unitOfWork.Repository<Bank>()
             .Query()
@@ -452,6 +452,94 @@ public class BankService : IBankService
         return new BankSaveResult(true, null, null);
     }
 
+    public async Task EnsureCashAndBankAccountsLinkedAsync(CancellationToken cancellationToken = default)
+    {
+        var companyId = _currentCompany.GetRequiredCompanyId();
+        await SyncBanksFromCashAndBankAccountsAsync(companyId, cancellationToken);
+    }
+
+    public async Task SyncBankForChartAccountAsync(
+        int chartOfAccountId,
+        CancellationToken cancellationToken = default)
+    {
+        var companyId = _currentCompany.GetRequiredCompanyId();
+        var row = await _unitOfWork.Repository<ChartOfAccount>()
+            .Query()
+            .Where(a => a.Id == chartOfAccountId && a.CompanyId == companyId)
+            .Select(a => new
+            {
+                a.Id,
+                a.AccountNumber,
+                a.AccountName,
+                a.IsActive,
+                a.TypeId,
+                a.SubTypeId,
+                HasChildren = a.ChildAccounts.Any(),
+                ParentSubTypeId = a.ParentAccount != null ? (int?)a.ParentAccount.SubTypeId : null,
+                ParentTypeId = a.ParentAccount != null ? (int?)a.ParentAccount.TypeId : null
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (row is null)
+        {
+            return;
+        }
+
+        var account = new CashBankAccountRow(
+            row.Id,
+            row.AccountNumber,
+            row.AccountName,
+            row.IsActive
+            && row.TypeId == AssetsTypeId
+            && !row.HasChildren
+            && (row.SubTypeId == CashAndBankSubTypeId
+                || (row.ParentSubTypeId == CashAndBankSubTypeId && row.ParentTypeId == AssetsTypeId)));
+
+        if (!account.IsCashOrBankLeaf)
+        {
+            await DeactivateLinkedBankAsync(companyId, account.Id, cancellationToken);
+            return;
+        }
+
+        await LinkCashOrBankAccountAsync(companyId, account, updateExisting: true, cancellationToken);
+    }
+
+    public async Task<bool> TryRemoveUnusedChartAccountBankAsync(
+        int chartOfAccountId,
+        CancellationToken cancellationToken = default)
+    {
+        var companyId = _currentCompany.GetRequiredCompanyId();
+        var banks = await _unitOfWork.Repository<Bank>()
+            .Query(asNoTracking: false)
+            .Where(b => b.CompanyId == companyId && b.ChartOfAccountId == chartOfAccountId)
+            .ToListAsync(cancellationToken);
+
+        if (banks.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (var bank in banks)
+        {
+            if (await IsBankInUseAsync(bank.Id, cancellationToken))
+            {
+                return false;
+            }
+        }
+
+        var now = DateTime.UtcNow;
+        var userName = _currentUser.UserName ?? "system";
+        foreach (var bank in banks)
+        {
+            bank.IsDeleted = true;
+            bank.DeletedAt = now;
+            bank.DeletedBy = userName;
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     private async Task SyncBanksFromCashAndBankAccountsAsync(
         int companyId,
         CancellationToken cancellationToken)
@@ -484,9 +572,6 @@ public class BankService : IBankService
             .ToListAsync(cancellationToken);
 
         var linkedSet = linkedCoaIds.ToHashSet();
-        var now = DateTime.UtcNow;
-        var userName = _currentUser.UserName ?? "system";
-        var added = false;
 
         foreach (var account in cashAndBankAccounts)
         {
@@ -495,6 +580,31 @@ public class BankService : IBankService
                 continue;
             }
 
+            await LinkCashOrBankAccountAsync(
+                companyId,
+                new CashBankAccountRow(account.Id, account.AccountNumber, account.AccountName, true),
+                updateExisting: false,
+                cancellationToken);
+        }
+    }
+
+    private async Task LinkCashOrBankAccountAsync(
+        int companyId,
+        CashBankAccountRow account,
+        bool updateExisting,
+        CancellationToken cancellationToken)
+    {
+        var bank = await _unitOfWork.Repository<Bank>()
+            .Query(asNoTracking: false)
+            .FirstOrDefaultAsync(
+                b => b.CompanyId == companyId && b.ChartOfAccountId == account.Id,
+                cancellationToken);
+
+        var now = DateTime.UtcNow;
+        var userName = _currentUser.UserName ?? "system";
+
+        if (bank is null)
+        {
             var bankAccountNumber = await ResolveUniqueBankAccountNumberAsync(
                 companyId,
                 account.AccountNumber,
@@ -513,15 +623,104 @@ public class BankService : IBankService
                 CreatedAt = now,
                 CreatedBy = userName
             }, cancellationToken);
-
-            added = true;
-        }
-
-        if (added)
-        {
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return;
         }
+
+        if (!updateExisting)
+        {
+            return;
+        }
+
+        var changed = false;
+        if (!string.Equals(bank.BankName, account.AccountName, StringComparison.Ordinal))
+        {
+            bank.BankName = account.AccountName;
+            changed = true;
+        }
+
+        if (!string.Equals(bank.AccountTitle, account.AccountName, StringComparison.Ordinal))
+        {
+            bank.AccountTitle = account.AccountName;
+            changed = true;
+        }
+
+        if (!bank.IsActive)
+        {
+            bank.IsActive = true;
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            return;
+        }
+
+        bank.UpdatedAt = now;
+        bank.UpdatedBy = userName;
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
+
+    private async Task DeactivateLinkedBankAsync(
+        int companyId,
+        int chartOfAccountId,
+        CancellationToken cancellationToken)
+    {
+        var banks = await _unitOfWork.Repository<Bank>()
+            .Query(asNoTracking: false)
+            .Where(b => b.CompanyId == companyId && b.ChartOfAccountId == chartOfAccountId && b.IsActive)
+            .ToListAsync(cancellationToken);
+
+        if (banks.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        var userName = _currentUser.UserName ?? "system";
+        foreach (var bank in banks)
+        {
+            bank.IsActive = false;
+            bank.UpdatedAt = now;
+            bank.UpdatedBy = userName;
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<bool> IsBankInUseAsync(int bankId, CancellationToken cancellationToken)
+    {
+        if (await _unitOfWork.Repository<BankTransaction>()
+                .Query()
+                .AnyAsync(t => t.BankId == bankId || t.TransferToBankId == bankId, cancellationToken))
+        {
+            return true;
+        }
+
+        if (await _unitOfWork.Repository<CustomerReceipt>()
+                .Query()
+                .AnyAsync(r => r.BankId == bankId, cancellationToken))
+        {
+            return true;
+        }
+
+        if (await _unitOfWork.Repository<VendorPayment>()
+                .Query()
+                .AnyAsync(p => p.BankId == bankId, cancellationToken))
+        {
+            return true;
+        }
+
+        return await _unitOfWork.Repository<BankReconciliation>()
+            .Query()
+            .AnyAsync(r => r.BankId == bankId, cancellationToken);
+    }
+
+    private readonly record struct CashBankAccountRow(
+        int Id,
+        string AccountNumber,
+        string AccountName,
+        bool IsCashOrBankLeaf);
 
     private async Task<string> ResolveUniqueBankAccountNumberAsync(
         int companyId,

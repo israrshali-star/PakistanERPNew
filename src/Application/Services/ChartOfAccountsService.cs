@@ -33,6 +33,7 @@ public class ChartOfAccountsService : IChartOfAccountsService
     private readonly IAuditService _auditService;
     private readonly ILedgerPdfService _ledgerPdfService;
     private readonly IOpeningBalanceEquityService _openingBalanceEquity;
+    private readonly IBankService _bankService;
     private readonly ILogger<ChartOfAccountsService> _logger;
 
     public ChartOfAccountsService(
@@ -42,6 +43,7 @@ public class ChartOfAccountsService : IChartOfAccountsService
         IAuditService auditService,
         ILedgerPdfService ledgerPdfService,
         IOpeningBalanceEquityService openingBalanceEquity,
+        IBankService bankService,
         ILogger<ChartOfAccountsService> logger)
     {
         _unitOfWork = unitOfWork;
@@ -50,6 +52,7 @@ public class ChartOfAccountsService : IChartOfAccountsService
         _auditService = auditService;
         _ledgerPdfService = ledgerPdfService;
         _openingBalanceEquity = openingBalanceEquity;
+        _bankService = bankService;
         _logger = logger;
     }
 
@@ -417,6 +420,7 @@ public class ChartOfAccountsService : IChartOfAccountsService
         }
 
         await TryAuditAsync("Create", entity.Id.ToString(), null, JsonSerializer.Serialize(request), cancellationToken);
+        await TrySyncBankSearchAsync(entity.Id, cancellationToken);
 
         var dto = await GetByIdAsync(entity.Id, cancellationToken);
         return new ChartOfAccountSaveResult(true, null, dto);
@@ -514,6 +518,7 @@ public class ChartOfAccountsService : IChartOfAccountsService
         }
 
         await TryAuditAsync("Update", entity.Id.ToString(), oldSnapshot, JsonSerializer.Serialize(request), cancellationToken);
+        await TrySyncBankSearchAsync(entity.Id, cancellationToken);
 
         var dto = await GetByIdAsync(entity.Id, cancellationToken);
         return new ChartOfAccountSaveResult(true, null, dto);
@@ -542,11 +547,11 @@ public class ChartOfAccountsService : IChartOfAccountsService
                 null);
         }
 
-        if (await IsLinkedToBankAsync(id, companyId, cancellationToken))
+        if (!await _bankService.TryRemoveUnusedChartAccountBankAsync(id, cancellationToken))
         {
             return new ChartOfAccountSaveResult(
                 false,
-                "Cannot delete this account because it is linked to a bank account.",
+                "Cannot delete this account because it is linked to a bank account that is already in use.",
                 null);
         }
 
@@ -1564,6 +1569,18 @@ public class ChartOfAccountsService : IChartOfAccountsService
         companyId = _currentCompany.CompanyId.Value;
         error = null;
         return true;
+    }
+
+    private async Task TrySyncBankSearchAsync(int accountId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _bankService.SyncBankForChartAccountAsync(accountId, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not add chart account {AccountId} to the bank search", accountId);
+        }
     }
 
     private async Task TryAuditAsync(

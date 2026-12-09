@@ -128,7 +128,7 @@ window.formatCurrency = function (value) {
                         var data = {
                             entity: entity,
                             q: params.term || '',
-                            limit: options.limit || (entity === 'account' ? 500 : 20)
+                            limit: options.limit || (entity === 'account' ? 500 : entity === 'bank' ? 200 : 20)
                         };
                         if (typeof options.extraData === 'function') {
                             $.extend(data, options.extraData());

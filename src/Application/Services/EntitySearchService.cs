@@ -25,15 +25,18 @@ public class EntitySearchService : IEntitySearchService
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentCompanyService _currentCompany;
     private readonly IStackLotInventoryService _stackLotInventory;
+    private readonly IBankService _bankService;
 
     public EntitySearchService(
         IUnitOfWork unitOfWork,
         ICurrentCompanyService currentCompany,
-        IStackLotInventoryService stackLotInventory)
+        IStackLotInventoryService stackLotInventory,
+        IBankService bankService)
     {
         _unitOfWork = unitOfWork;
         _currentCompany = currentCompany;
         _stackLotInventory = stackLotInventory;
+        _bankService = bankService;
     }
 
     public async Task<EntitySearchResponse> SearchAsync(
@@ -259,6 +262,8 @@ public class EntitySearchService : IEntitySearchService
         CancellationToken cancellationToken)
     {
         var companyId = CompanyId();
+        await _bankService.EnsureCashAndBankAccountsLinkedAsync(cancellationToken);
+
         var query = _unitOfWork.Repository<Bank>()
             .Query()
             .Where(b => b.CompanyId == companyId && b.IsActive && !b.IsDeleted);
@@ -272,7 +277,10 @@ public class EntitySearchService : IEntitySearchService
             query = query.Where(b =>
                 b.BankName.Contains(term)
                 || b.AccountNumber.Contains(term)
-                || b.AccountTitle.Contains(term));
+                || b.AccountTitle.Contains(term)
+                || (b.ChartOfAccount != null
+                    && (b.ChartOfAccount.AccountNumber.Contains(term)
+                        || b.ChartOfAccount.AccountName.Contains(term))));
         }
 
         return await query
