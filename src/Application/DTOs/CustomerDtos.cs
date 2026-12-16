@@ -7,6 +7,7 @@ public record CustomerDto(
     string BuyerId,
     string BuyerName,
     string? BuyerNameUrdu,
+    string? Sector,
     decimal OpeningBalance,
     decimal Balance,
     string? Address,
@@ -44,6 +45,7 @@ public class CustomerSaveRequest
     public string BuyerId { get; set; } = string.Empty;
     public string BuyerName { get; set; } = string.Empty;
     public string? BuyerNameUrdu { get; set; }
+    public string? Sector { get; set; }
     public decimal OpeningBalance { get; set; }
     public string? Address { get; set; }
     public int? ProvinceId { get; set; }
@@ -64,6 +66,34 @@ public class CustomerSaveRequest
 public record CustomerSaveResult(bool Success, string? Message, CustomerDto? Customer);
 
 public record NextBuyerIdDto(string BuyerId);
+
+public record CustomerWhatsAppAudienceDto(
+    string? Sector,
+    int RecipientCount,
+    int SkippedCount);
+
+public class CustomerWhatsAppBroadcastRequest
+{
+    public string? Sector { get; set; }
+    public string Message { get; set; } = string.Empty;
+}
+
+public record CustomerWhatsAppRecipientDto(
+    int Id,
+    string BuyerName,
+    string Mobile,
+    string WhatsAppUrl);
+
+public record CustomerWhatsAppBroadcastResult(
+    bool Success,
+    bool SentByApi,
+    string? Message,
+    int Sent,
+    int Failed,
+    IReadOnlyList<CustomerWhatsAppRecipientDto> Recipients,
+    string? GroupName = null,
+    string? WhatsAppUrl = null,
+    IReadOnlyList<string>? Mobiles = null);
 
 public record CustomerLedgerAttachmentLinkDto(int Id, string FileName);
 

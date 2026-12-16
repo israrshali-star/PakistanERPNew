@@ -29,6 +29,31 @@
     </button>
 </div>
 
+<div class="card p-3 mb-3 d-none" id="customer-sector-tools">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label" for="filter-sector">Sector</label>
+            <select class="form-select" id="filter-sector">
+                <option value="">All sectors</option>
+                <option value="Elastic">Elastic</option>
+                <option value="Hoisery">Hoisery</option>
+                <option value="Jai Namaz">Jai Namaz</option>
+                <option value="Kniting">Kniting</option>
+                <option value="Water Jet">Water Jet</option>
+                <option value="Trader">Trader</option>
+                <option value="Lycra">Lycra</option>
+                <option value="Power Loom">Power Loom</option>
+                <option value="Others">Others</option>
+            </select>
+        </div>
+        <div class="col-md-auto">
+            <button type="button" class="btn btn-success" id="btn-whatsapp-sector">
+                <i class="fa-brands fa-whatsapp me-1"></i>WhatsApp all
+            </button>
+        </div>
+    </div>
+</div>
+
 <div class="card p-3">
     <div class="table-responsive">
         <table class="table table-hover w-100" id="customers-table">
@@ -71,13 +96,28 @@
                                 </button>
                             </div>
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label" for="buyer-name">Buyer Name</label>
+                        <div class="col-md-4" id="buyer-name-wrap">
+                            <label class="form-label" for="buyer-name" id="buyer-name-label">Buyer Name</label>
                             <input type="text" class="form-control" id="buyer-name" required maxlength="200" />
                         </div>
-                        <div class="col-md-5">
+                        <div class="col-md-5" id="buyer-name-urdu-wrap">
                             <label class="form-label" for="buyer-name-urdu">Buyer Name (Urdu)</label>
                             <input type="text" class="form-control" id="buyer-name-urdu" maxlength="200" dir="rtl" lang="ur" autocomplete="off" placeholder="Auto-filled from buyer name" />
+                        </div>
+                        <div class="col-md-4 d-none" id="customer-sector-wrap">
+                            <label class="form-label" for="customer-sector">Sector</label>
+                            <select class="form-select" id="customer-sector">
+                                <option value="">— Select —</option>
+                                <option value="Elastic">Elastic</option>
+                                <option value="Hoisery">Hoisery</option>
+                                <option value="Jai Namaz">Jai Namaz</option>
+                                <option value="Kniting">Kniting</option>
+                                <option value="Water Jet">Water Jet</option>
+                                <option value="Trader">Trader</option>
+                                <option value="Lycra">Lycra</option>
+                                <option value="Power Loom">Power Loom</option>
+                                <option value="Others">Others</option>
+                            </select>
                         </div>
                         <div class="col-md-2">
                             <label class="form-label" for="customer-type">Customer Type</label>
@@ -132,8 +172,9 @@
                             <input type="text" class="form-control" id="phone" maxlength="30" />
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label" for="mobile">Mobile</label>
-                            <input type="text" class="form-control" id="mobile" maxlength="30" />
+                            <label class="form-label" for="mobile">Mobile <span class="text-danger d-none" id="mobile-required-mark">*</span></label>
+                            <input type="text" class="form-control" id="mobile" maxlength="16" placeholder="" autocomplete="off" />
+                            <div id="mobile-format-hint" class="form-text d-none">Format: +92 000 0000000</div>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label" for="email">Email</label>
@@ -157,6 +198,31 @@
                     <button type="submit" class="btn btn-primary" id="btn-save-customer">Save</button>
                 </div>
             </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="sectorWhatsAppModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title text-primary">WhatsApp group</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-2" id="sector-whatsapp-summary">Select one sector. The group name is that sector plus Customers, for example Elastic Customers.</p>
+                <label class="form-label" for="sector-whatsapp-message">Message</label>
+                <textarea class="form-control" id="sector-whatsapp-message" rows="4" maxlength="1000" placeholder="One message for this sector group"></textarea>
+                <div class="alert alert-danger d-none mt-3" id="sector-whatsapp-error"></div>
+                <div class="alert alert-success d-none mt-3" id="sector-whatsapp-success"></div>
+                <div class="mt-3 d-none" id="sector-whatsapp-links"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-success" id="btn-send-sector-whatsapp">
+                    <i class="fa-brands fa-whatsapp me-1"></i>Send
+                </button>
+            </div>
         </div>
     </div>
 </div>

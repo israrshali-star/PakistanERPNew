@@ -775,6 +775,10 @@ namespace PakistanAccountingERP.Infrastructure.Data.Migrations
                     b.Property<int>("ScenarioId")
                         .HasColumnType("int");
 
+                    b.Property<string>("Sector")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
 

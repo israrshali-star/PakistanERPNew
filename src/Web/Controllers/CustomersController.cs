@@ -100,7 +100,10 @@ public class CustomersApiController : ControllerBase
                 OrderColumn: int.TryParse(Request.Query["order[0][column]"], out var col) ? col : 1,
                 OrderDirection: Request.Query["order[0][dir]"].ToString());
 
-            var result = await _customerService.GetDataTableAsync(request, cancellationToken);
+            var result = await _customerService.GetDataTableAsync(
+                request,
+                Request.Query["sector"],
+                cancellationToken);
             return Ok(new
             {
                 draw = result.Draw,
@@ -108,6 +111,45 @@ public class CustomersApiController : ControllerBase
                 recordsFiltered = result.RecordsFiltered,
                 data = result.Data
             });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpGet("whatsapp-audience")]
+    [RequirePermission("Customers.View")]
+    public async Task<IActionResult> WhatsAppAudience(
+        [FromQuery] string? sector,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await _customerService.GetWhatsAppAudienceAsync(sector, cancellationToken));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("whatsapp-broadcast")]
+    [RequirePermission("Customers.View")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> WhatsAppBroadcast(
+        [FromBody] CustomerWhatsAppBroadcastRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            return BadRequest(new { message = "Invalid request body." });
+        }
+
+        try
+        {
+            var result = await _customerService.BroadcastWhatsAppAsync(request, cancellationToken);
+            return result.Success ? Ok(result) : BadRequest(result);
         }
         catch (InvalidOperationException ex)
         {

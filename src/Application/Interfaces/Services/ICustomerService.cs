@@ -10,6 +10,15 @@ public interface ICustomerService
     /// <summary>Returns paginated customers for DataTables server-side processing.</summary>
     Task<DataTableResponse<CustomerListItemDto>> GetDataTableAsync(
         DataTableRequest request,
+        string? sector = null,
+        CancellationToken cancellationToken = default);
+
+    Task<CustomerWhatsAppAudienceDto> GetWhatsAppAudienceAsync(
+        string? sector,
+        CancellationToken cancellationToken = default);
+
+    Task<CustomerWhatsAppBroadcastResult> BroadcastWhatsAppAsync(
+        CustomerWhatsAppBroadcastRequest request,
         CancellationToken cancellationToken = default);
 
     /// <summary>Returns a single customer with computed balance.</summary>

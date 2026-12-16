@@ -134,6 +134,47 @@
         $('#cnic').val(formatCnicValue($('#cnic').val()));
     }
 
+    function isTradeCustomerCompany() {
+        return currentCompanyId === 3;
+    }
+
+    function applyCompanyCustomerFields() {
+        var trade = isTradeCustomerCompany();
+        $('#buyer-name-label').text(trade ? 'Business Name' : 'Buyer Name');
+        $('#buyer-name-wrap')
+            .toggleClass('col-md-5', trade)
+            .toggleClass('col-md-4', !trade);
+        $('#buyer-name-urdu-wrap').toggleClass('d-none', trade);
+        $('#customer-sector-wrap').toggleClass('d-none', !trade);
+        $('#customer-sector-tools').toggleClass('d-none', !trade);
+        $('#mobile-required-mark, #mobile-format-hint').toggleClass('d-none', !trade);
+        $('#mobile').attr('placeholder', trade ? '+92 000 0000000' : '');
+        $('#mobile').prop('required', trade);
+        $('#customers-table thead th').eq(1).text(trade ? 'Business Name' : 'Name');
+    }
+
+    function formatPakistanMobile(value) {
+        var digits = String(value || '').replace(/\D/g, '');
+        if (digits.indexOf('92') === 0 && digits.length > 10) {
+            digits = digits.slice(2);
+        }
+        if (digits.indexOf('0') === 0) {
+            digits = digits.slice(1);
+        }
+        digits = digits.slice(0, 10);
+        if (!digits) {
+            return '';
+        }
+        if (digits.length <= 3) {
+            return '+92 ' + digits;
+        }
+        return '+92 ' + digits.slice(0, 3) + ' ' + digits.slice(3);
+    }
+
+    function isCompletePakistanMobile(value) {
+        return /^\+92 \d{3} \d{7}$/.test(value || '');
+    }
+
     function syncTaxIdFormatHints() {
         var enabled = usesHyphenatedTaxIds();
         $('#ntn-format-hint, #cnic-format-hint').toggleClass('d-none', !enabled);
@@ -163,12 +204,15 @@
         $('#buyer-id').val('');
         $('#buyer-name').val('');
         $('#buyer-name-urdu').val('');
+        $('#customer-sector').val('');
         $('#customer-type').val('1');
         $('#invoice-type').val('1');
         $('#opening-balance').val('0');
         $('#further-tax-rate').val('');
         $('#ntn, #cnic, #strn, #phone, #mobile, #email, #address').val('');
         $('#customer-active').prop('checked', true);
+        $('#mobile').prop('required', isTradeCustomerCompany());
+        $('#mobile-required-mark').toggleClass('d-none', !isTradeCustomerCompany());
         $('#province-id').val('').trigger('change');
         selectDefaultScenario();
         if (buyerNameUrduSuggest) {
@@ -238,6 +282,11 @@
             ajax: {
                 url: '/api/customers/datatable',
                 type: 'GET',
+                data: function (d) {
+                    if (isTradeCustomerCompany()) {
+                        d.sector = $('#filter-sector').val() || '';
+                    }
+                },
                 error: function (xhr) {
                     alert(getApiErrorMessage(xhr, 'Failed to load customers. Select a company from the top navbar and refresh.'));
                 }
@@ -310,6 +359,7 @@
                 $('#buyer-id').val(c.buyerId);
                 $('#buyer-name').val(c.buyerName);
                 $('#buyer-name-urdu').val(c.buyerNameUrdu || '');
+                $('#customer-sector').val(c.sector || c.Sector || '');
                 $('#customer-type').val(String(normalizeCustomerTypeValue(c.customerType)));
                 $('#invoice-type').val(String(normalizeInvoiceTypeValue(c.invoiceType)));
                 $('#scenario-id').val(c.scenarioId).trigger('change');
@@ -321,10 +371,14 @@
                 applyTaxIdFormatsToForm();
                 $('#strn').val(c.strn || '');
                 $('#phone').val(c.phone || '');
-                $('#mobile').val(c.mobile || '');
+                $('#mobile').val(isTradeCustomerCompany()
+                    ? (formatPakistanMobile(c.mobile || '') || c.mobile || '')
+                    : (c.mobile || ''));
                 $('#email').val(c.email || '');
                 $('#address').val(c.address || '');
                 $('#customer-active').prop('checked', c.isActive);
+                $('#mobile').prop('required', false);
+                $('#mobile-required-mark').addClass('d-none');
                 if (buyerNameUrduSuggest) {
                     buyerNameUrduSuggest.markTouchedIfFilled();
                 }
@@ -359,15 +413,30 @@
         }
 
         if (!$('#buyer-id').val().trim() || !$('#buyer-name').val().trim()) {
-            showFormError('Buyer ID and name are required.');
+            showFormError(isTradeCustomerCompany()
+                ? 'Buyer ID and business name are required.'
+                : 'Buyer ID and name are required.');
             return;
+        }
+
+        if (isTradeCustomerCompany()) {
+            var formattedMobile = formatPakistanMobile($('#mobile').val());
+            var creating = !$('#customer-id').val();
+            if ((creating || $('#mobile').val().trim()) && !isCompletePakistanMobile(formattedMobile)) {
+                showFormError(creating
+                    ? 'Mobile is required in the format +92 000 0000000.'
+                    : 'Enter the mobile number as +92 000 0000000.');
+                return;
+            }
+            $('#mobile').val(formattedMobile);
         }
 
         var payload = {
             id: id ? parseInt(id, 10) : null,
             buyerId: $('#buyer-id').val().trim(),
             buyerName: $('#buyer-name').val().trim(),
-            buyerNameUrdu: $('#buyer-name-urdu').val().trim() || null,
+            buyerNameUrdu: isTradeCustomerCompany() ? null : ($('#buyer-name-urdu').val().trim() || null),
+            sector: isTradeCustomerCompany() ? ($('#customer-sector').val() || null) : null,
             openingBalance: parseFloat($('#opening-balance').val()) || 0,
             address: $('#address').val().trim() || null,
             provinceId: provinceVal ? parseInt(provinceVal, 10) : null,
@@ -418,6 +487,114 @@
             });
     }
 
+    var sectorWhatsAppModal = null;
+
+    function sectorWhatsAppModalInstance() {
+        if (!sectorWhatsAppModal) {
+            sectorWhatsAppModal = new bootstrap.Modal(document.getElementById('sectorWhatsAppModal'));
+        }
+        return sectorWhatsAppModal;
+    }
+
+    function showSectorWhatsAppAlert(type, message) {
+        $('#sector-whatsapp-error, #sector-whatsapp-success').addClass('d-none').text('');
+        if (!message) {
+            return;
+        }
+        var $target = type === 'success' ? $('#sector-whatsapp-success') : $('#sector-whatsapp-error');
+        $target.removeClass('d-none').text(message);
+    }
+
+    function openSectorWhatsApp() {
+        var sector = $('#filter-sector').val() || '';
+        if (!sector) {
+            alert('Select one sector first. Each sector uses its own group, such as Elastic Customers.');
+            return;
+        }
+
+        showSectorWhatsAppAlert(null, null);
+        $('#sector-whatsapp-links').addClass('d-none').empty();
+        $.getJSON('/api/customers/whatsapp-audience', { sector: sector })
+            .done(function (info) {
+                var count = info.recipientCount || info.RecipientCount || 0;
+                var skipped = info.skippedCount || info.SkippedCount || 0;
+                var text = 'Group: ' + sector + ' Customers. ' + count + ' customer(s) with a mobile.';
+                if (skipped) {
+                    text += ' ' + skipped + ' active customer(s) have no usable mobile and will be skipped.';
+                }
+                $('#sector-whatsapp-summary').text(text);
+                $('#btn-send-sector-whatsapp').prop('disabled', count === 0);
+                sectorWhatsAppModalInstance().show();
+            })
+            .fail(function (xhr) {
+                alert(getApiErrorMessage(xhr, 'Could not load customers for WhatsApp.'));
+            });
+    }
+
+    function copyText(value) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(value);
+        }
+
+        var $area = $('<textarea></textarea>').val(value).appendTo('body').select();
+        document.execCommand('copy');
+        $area.remove();
+        return $.Deferred().resolve().promise();
+    }
+
+    function openSectorGroup(result) {
+        var groupName = result.groupName || result.GroupName || '';
+        var url = result.whatsAppUrl || result.WhatsAppUrl;
+        var mobiles = result.mobiles || result.Mobiles || [];
+        var $box = $('#sector-whatsapp-links');
+        $box.empty();
+        if (groupName) {
+            $box.append($('<div class="fw-semibold mb-2"></div>').text(groupName));
+        }
+        if (mobiles.length) {
+            $box.append($('<div class="small text-muted mb-2"></div>').text(mobiles.length + ' numbers copied for the group.'));
+            copyText(groupName + '\n' + mobiles.join('\n'));
+        }
+        if (url) {
+            window.open(url, '_blank');
+        }
+        $box.removeClass('d-none');
+    }
+
+    function sendSectorWhatsApp() {
+        var message = $('#sector-whatsapp-message').val().trim();
+        if (!message) {
+            showSectorWhatsAppAlert('danger', 'Enter the WhatsApp message.');
+            return;
+        }
+
+        var $btn = $('#btn-send-sector-whatsapp');
+        $btn.prop('disabled', true);
+        showSectorWhatsAppAlert(null, null);
+        $('#sector-whatsapp-links').addClass('d-none').empty();
+
+        $.ajax({
+            url: '/api/customers/whatsapp-broadcast',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                sector: $('#filter-sector').val() || null,
+                message: message
+            })
+        }).done(function (result) {
+            var sentByApi = result.sentByApi || result.SentByApi;
+            showSectorWhatsAppAlert('success', result.message || result.Message || 'WhatsApp ready.');
+            if (!sentByApi) {
+                openSectorGroup(result);
+            }
+        }).fail(function (xhr) {
+            var body = xhr && xhr.responseJSON;
+            showSectorWhatsAppAlert('danger', (body && (body.message || body.Message)) || 'Could not send WhatsApp messages.');
+        }).always(function () {
+            $btn.prop('disabled', false);
+        });
+    }
+
     function deleteCustomer(id) {
         if (!confirm('Delete this customer?')) {
             return;
@@ -452,6 +629,7 @@
             ensureCompanySelected()
                 .done(function (company) {
                     currentCompanyId = parseInt(company && (company.id || company.Id), 10) || 0;
+                    applyCompanyCustomerFields();
                     syncTaxIdFormatHints();
                     hideCompanyWarning();
                     initDataTable();
@@ -477,6 +655,22 @@
         }
         $('#btn-generate-buyer-id').on('click', generateBuyerId);
         $('#customer-form').on('submit', saveCustomer);
+        $('#mobile').on('blur', function () {
+            if (!isTradeCustomerCompany()) {
+                return;
+            }
+            var formatted = formatPakistanMobile($(this).val());
+            if (formatted) {
+                $(this).val(formatted);
+            }
+        });
+        $('#filter-sector').on('change', function () {
+            if (dataTable) {
+                dataTable.ajax.reload();
+            }
+        });
+        $('#btn-whatsapp-sector').on('click', openSectorWhatsApp);
+        $('#btn-send-sector-whatsapp').on('click', sendSectorWhatsApp);
 
         $('#customers-table').on('click', '.btn-edit-customer', function () {
             openEditModal($(this).data('id'));

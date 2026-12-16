@@ -65,10 +65,15 @@ public static class DependencyInjection
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IFbrSubmissionService, FbrSubmissionService>();
         services.AddScoped<IEmailSender, SmtpEmailSender>();
+        services.AddScoped<IWhatsAppCloudSender, WhatsAppCloudSender>();
         services.AddScoped<IDatabaseBackupService, DatabaseBackupService>();
         services.AddScoped<ICompanyDataPurgeService, CompanyDataPurgeService>();
         services.AddScoped<ISqlFinancialReportDataSource, SqlFinancialReportDataSource>();
         services.AddHttpClient("FbrApi");
+        services.AddHttpClient("WhatsApp", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+        });
 
         return services;
     }

@@ -440,6 +440,7 @@ static bool TryRunImportCustomersExcel(string[] args, out int exitCode)
 
     var filePath = Path.GetFullPath(args[1]);
     var updateExisting = args.Any(arg => string.Equals(arg, "--update-existing", StringComparison.OrdinalIgnoreCase));
+    var options = ParseCustomerExcelImportOptions(args);
 
     var builder = WebApplication.CreateBuilder();
     builder.Services.AddInfrastructure(builder.Configuration);
@@ -451,7 +452,7 @@ static bool TryRunImportCustomersExcel(string[] args, out int exitCode)
     try
     {
         var importer = scope.ServiceProvider.GetRequiredService<ICustomerExcelImportService>();
-        var result = importer.ImportAsync(filePath, companyId, updateExisting).GetAwaiter().GetResult();
+        var result = importer.ImportAsync(filePath, companyId, updateExisting, options).GetAwaiter().GetResult();
 
         Console.WriteLine(result.Message);
         Console.WriteLine($"Imported: {result.Imported}, Updated: {result.Updated}, Skipped: {result.Skipped}");
@@ -463,6 +464,40 @@ static bool TryRunImportCustomersExcel(string[] args, out int exitCode)
     }
 
     return true;
+}
+
+static CustomerExcelImportOptions ParseCustomerExcelImportOptions(string[] args)
+{
+    CustomerType? customerType = null;
+    InvoiceType? invoiceType = null;
+    string? scenarioCode = null;
+    var formatMobile = args.Any(arg => string.Equals(arg, "--format-mobile", StringComparison.OrdinalIgnoreCase));
+
+    for (var i = 0; i < args.Length - 1; i++)
+    {
+        if (string.Equals(args[i], "--customer-type", StringComparison.OrdinalIgnoreCase)
+            && Enum.TryParse<CustomerType>(args[i + 1].Replace(" ", string.Empty), true, out var parsedType))
+        {
+            customerType = parsedType;
+        }
+        else if (string.Equals(args[i], "--invoice-type", StringComparison.OrdinalIgnoreCase)
+            && Enum.TryParse<InvoiceType>(args[i + 1].Replace(" ", string.Empty), true, out var parsedInvoice))
+        {
+            invoiceType = parsedInvoice;
+        }
+        else if (string.Equals(args[i], "--scenario", StringComparison.OrdinalIgnoreCase))
+        {
+            scenarioCode = args[i + 1].Trim();
+        }
+    }
+
+    return new CustomerExcelImportOptions
+    {
+        CustomerType = customerType,
+        InvoiceType = invoiceType,
+        ScenarioCode = scenarioCode,
+        FormatPakistanMobile = formatMobile
+    };
 }
 
 static bool TryRunFixCustomerAddresses(string[] args, out int exitCode)

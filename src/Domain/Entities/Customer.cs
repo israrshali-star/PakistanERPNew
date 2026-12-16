@@ -10,6 +10,8 @@ public class Customer : CompanyAuditableEntity
     public string BuyerName { get; set; } = string.Empty;
     /// <summary>Optional Urdu-script display name for ledger sharing.</summary>
     public string? BuyerNameUrdu { get; set; }
+    /// <summary>Business sector for company 3 customers, such as Kniting or Power Loom.</summary>
+    public string? Sector { get; set; }
     public decimal OpeningBalance { get; set; }
     public string? Address { get; set; }
     public int? ProvinceId { get; set; }

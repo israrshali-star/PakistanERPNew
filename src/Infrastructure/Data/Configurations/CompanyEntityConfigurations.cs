@@ -32,6 +32,7 @@ public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
         builder.ToTable("Customers");
         builder.Property(x => x.BuyerId).HasMaxLength(450).IsRequired();
         builder.Property(x => x.BuyerNameUrdu).HasMaxLength(450);
+        builder.Property(x => x.Sector).HasMaxLength(50);
         builder.Property(x => x.OpeningBalance).HasDefaultValue(0m);
         builder.Property(x => x.IsActive).HasDefaultValue(true);
         builder.HasIndex(x => x.CompanyId).HasDatabaseName("IX_Customers_CompanyId");

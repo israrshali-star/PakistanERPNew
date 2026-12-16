@@ -29,6 +29,7 @@ public class CustomerExcelImportService : ICustomerExcelImportService
         string filePath,
         int companyId,
         bool updateExisting = false,
+        CustomerExcelImportOptions? options = null,
         CancellationToken cancellationToken = default)
     {
         if (!File.Exists(filePath))
@@ -61,10 +62,24 @@ public class CustomerExcelImportService : ICustomerExcelImportService
             .Where(c => c.CompanyId == companyId)
             .ToListAsync(cancellationToken);
 
-        var existingByName = existingCustomers.ToDictionary(
-            c => c.BuyerName.Trim().ToUpperInvariant(),
-            c => c,
-            StringComparer.OrdinalIgnoreCase);
+        var existingByName = existingCustomers
+            .GroupBy(c => c.BuyerName.Trim().ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        int? forcedScenarioId = null;
+        if (!string.IsNullOrWhiteSpace(options?.ScenarioCode))
+        {
+            var scenarioCode = options.ScenarioCode.Trim();
+            forcedScenarioId = await _unitOfWork.Repository<ScenarioType>()
+                .Query()
+                .Where(s => s.Code == scenarioCode)
+                .Select(s => (int?)s.ScenarioId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (forcedScenarioId is null)
+            {
+                return new CustomerExcelImportResult(false, $"FBR scenario {scenarioCode} was not found.");
+            }
+        }
 
         var nextBuyerNumber = await GetNextCustomerNumberAsync(companyId, cancellationToken);
         var now = DateTime.UtcNow;
@@ -102,7 +117,10 @@ public class CustomerExcelImportService : ICustomerExcelImportService
             }
 
             var address = NullIfEmpty(ResolveCustomerAddress(row, columnMap));
-            var phone = NullIfEmpty(GetCell(row, columnMap, "phone", "mobile"));
+            var phone = NullIfEmpty(GetCell(row, columnMap, "phone"));
+            var mobile = FormatImportMobile(
+                GetCell(row, columnMap, "mobile"),
+                options?.FormatPakistanMobile == true);
             var email = NullIfEmpty(GetCell(row, columnMap, "email"));
             var cnic = NormalizeTaxId(GetCell(row, columnMap, "cnic"));
             var ntn = NormalizeTaxId(GetCell(row, columnMap, "ntn"));
@@ -111,6 +129,16 @@ public class CustomerExcelImportService : ICustomerExcelImportService
             var provinceName = GetCell(row, columnMap, "province");
             var provinceId = ResolveProvinceId(provinceName, provinceByName);
             var (customerType, scenarioId) = ResolveCustomerTypeAndScenario(ntn, cnic);
+            if (options?.CustomerType is CustomerType forcedType)
+            {
+                customerType = forcedType;
+            }
+            if (forcedScenarioId.HasValue)
+            {
+                scenarioId = forcedScenarioId.Value;
+            }
+            var invoiceType = options?.InvoiceType ?? InvoiceType.SalesInvoice;
+            CustomerSectors.TryNormalize(GetCell(row, columnMap, "sector"), out var sector);
 
             if (existingByName.TryGetValue(buyerName.Trim().ToUpperInvariant(), out var existing))
             {
@@ -154,12 +182,14 @@ public class CustomerExcelImportService : ICustomerExcelImportService
                 ProvinceId = provinceId,
                 ScenarioId = scenarioId,
                 Phone = phone,
+                Mobile = mobile,
                 Email = email,
+                Sector = sector,
                 NTN = ntn,
                 CNIC = cnic,
                 STRN = strn,
                 CustomerType = customerType,
-                InvoiceType = InvoiceType.SalesInvoice,
+                InvoiceType = invoiceType,
                 IsActive = true,
                 CreatedAt = now,
                 CreatedBy = ImportUser
@@ -237,7 +267,7 @@ public class CustomerExcelImportService : ICustomerExcelImportService
         IReadOnlyDictionary<string, int> columnMap,
         out string key)
     {
-        foreach (var candidate in new[] { "customername", "customer", "name", "buyername" })
+        foreach (var candidate in new[] { "customername", "businessname", "customer", "name", "buyername" })
         {
             if (columnMap.ContainsKey(candidate))
             {
@@ -304,6 +334,37 @@ public class CustomerExcelImportService : ICustomerExcelImportService
         }
 
         return string.Empty;
+    }
+
+    private static string? FormatImportMobile(string? raw, bool formatPakistan)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var withoutDashes = raw.Replace("-", string.Empty).Trim();
+        if (!formatPakistan)
+        {
+            return withoutDashes;
+        }
+
+        if (PakistanMobileNumber.TryFormat(withoutDashes, out var formatted))
+        {
+            return formatted;
+        }
+
+        var digits = new string(withoutDashes.Where(char.IsDigit).ToArray());
+        if (digits.StartsWith("92", StringComparison.Ordinal))
+        {
+            digits = digits[2..];
+        }
+        if (digits.StartsWith('0'))
+        {
+            digits = digits[1..];
+        }
+
+        return digits.Length == 0 ? null : "+92" + digits;
     }
 
     private static string? NullIfEmpty(string? value) =>

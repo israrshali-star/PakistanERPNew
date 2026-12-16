@@ -42,6 +42,7 @@ public partial class CustomerService : ICustomerService
 
     public async Task<DataTableResponse<CustomerListItemDto>> GetDataTableAsync(
         DataTableRequest request,
+        string? sector = null,
         CancellationToken cancellationToken = default)
     {
         var companyId = _currentCompany.GetRequiredCompanyId();
@@ -49,6 +50,7 @@ public partial class CustomerService : ICustomerService
         var query = _unitOfWork.Repository<Customer>()
             .Query()
             .Where(c => c.CompanyId == companyId);
+        query = ApplySectorFilter(query, companyId, sector);
 
         var recordsTotal = await query.CountAsync(cancellationToken);
 
@@ -61,7 +63,8 @@ public partial class CustomerService : ICustomerService
                 || (c.NTN != null && c.NTN.Contains(term))
                 || (c.Email != null && c.Email.Contains(term))
                 || (c.Phone != null && c.Phone.Contains(term))
-                || (c.Mobile != null && c.Mobile.Contains(term)));
+                || (c.Mobile != null && c.Mobile.Contains(term))
+                || (c.Sector != null && c.Sector.Contains(term)));
         }
 
         var recordsFiltered = await query.CountAsync(cancellationToken);
@@ -120,6 +123,7 @@ public partial class CustomerService : ICustomerService
                 c.BuyerId,
                 c.BuyerName,
                 c.BuyerNameUrdu,
+                c.Sector,
                 c.OpeningBalance,
                 c.OpeningBalance
                     + c.SalesInvoices
@@ -206,12 +210,13 @@ public partial class CustomerService : ICustomerService
             BuyerId = request.BuyerId.Trim(),
             BuyerName = request.BuyerName.Trim(),
             BuyerNameUrdu = ResolvePartyNameUrdu(request.BuyerNameUrdu, request.BuyerName, companyId),
+            Sector = ResolveSector(request.Sector, companyId),
             OpeningBalance = request.OpeningBalance,
             Address = CustomerAddressHelper.RemoveLeadingBuyerName(request.BuyerName.Trim(), request.Address?.Trim()),
             ProvinceId = request.ProvinceId,
             ScenarioId = request.ScenarioId,
             Phone = request.Phone?.Trim(),
-            Mobile = request.Mobile?.Trim(),
+            Mobile = ResolveMobile(request.Mobile, companyId),
             Email = request.Email?.Trim(),
             NTN = formattedNtn,
             CNIC = formattedCnic,
@@ -308,15 +313,25 @@ public partial class CustomerService : ICustomerService
             entity.IsActive
         });
 
+        var buyerName = request.BuyerName.Trim();
+        var preserveUrdu = companyId == TradeInvoiceLayout.TradeInvoiceCompanyId
+            && string.IsNullOrWhiteSpace(request.BuyerNameUrdu)
+            && string.Equals(entity.BuyerName, buyerName, StringComparison.Ordinal);
         entity.BuyerId = request.BuyerId.Trim();
-        entity.BuyerName = request.BuyerName.Trim();
-        entity.BuyerNameUrdu = ResolvePartyNameUrdu(request.BuyerNameUrdu, request.BuyerName, companyId);
+        entity.BuyerName = buyerName;
+        entity.BuyerNameUrdu = preserveUrdu
+            ? entity.BuyerNameUrdu
+            : ResolvePartyNameUrdu(request.BuyerNameUrdu, buyerName, companyId);
+        if (companyId == TradeInvoiceLayout.TradeInvoiceCompanyId)
+        {
+            entity.Sector = ResolveSector(request.Sector, companyId);
+        }
         entity.OpeningBalance = request.OpeningBalance;
         entity.Address = CustomerAddressHelper.RemoveLeadingBuyerName(request.BuyerName.Trim(), request.Address?.Trim());
         entity.ProvinceId = request.ProvinceId;
         entity.ScenarioId = request.ScenarioId;
         entity.Phone = request.Phone?.Trim();
-        entity.Mobile = request.Mobile?.Trim();
+        entity.Mobile = ResolveMobile(request.Mobile, companyId);
         entity.Email = request.Email?.Trim();
         var (formattedNtn, formattedCnic) = TradeInvoiceLayout.FormatCustomerTaxIds(
             request.NTN,
@@ -888,6 +903,21 @@ public partial class CustomerService : ICustomerService
             return companyError!;
         }
 
+        if (companyId == TradeInvoiceLayout.TradeInvoiceCompanyId
+            && !CustomerSectors.TryNormalize(request.Sector, out _))
+        {
+            return new CustomerSaveResult(false, "Select a valid sector.", null);
+        }
+
+        if (companyId == TradeInvoiceLayout.TradeInvoiceCompanyId)
+        {
+            var mobileError = ValidateCompanyMobile(request.Mobile, existingId is null);
+            if (mobileError is not null)
+            {
+                return new CustomerSaveResult(false, mobileError, null);
+            }
+        }
+
         if (request.ScenarioId <= 0)
         {
             return new CustomerSaveResult(false, "FBR scenario is required.", null);
@@ -968,6 +998,178 @@ public partial class CustomerService : ICustomerService
 
     private static string? NormalizeOptionalName(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    public async Task<CustomerWhatsAppAudienceDto> GetWhatsAppAudienceAsync(
+        string? sector,
+        CancellationToken cancellationToken = default)
+    {
+        var companyId = _currentCompany.GetRequiredCompanyId();
+        EnsureTradeCompany(companyId);
+        var rows = await LoadSectorCustomersAsync(companyId, sector, cancellationToken);
+        var recipients = rows.Count(row => row.Mobile is not null);
+        return new CustomerWhatsAppAudienceDto(NormalizeSectorFilter(sector), recipients, rows.Count - recipients);
+    }
+
+    public async Task<CustomerWhatsAppBroadcastResult> BroadcastWhatsAppAsync(
+        CustomerWhatsAppBroadcastRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var companyId = _currentCompany.GetRequiredCompanyId();
+        EnsureTradeCompany(companyId);
+
+        var sector = NormalizeSectorFilter(request.Sector);
+        if (sector.Length == 0)
+        {
+            return new CustomerWhatsAppBroadcastResult(
+                false,
+                false,
+                "Select one sector. Each sector uses its own WhatsApp group, such as Elastic Customers.",
+                0,
+                0,
+                []);
+        }
+
+        var message = request.Message?.Trim() ?? string.Empty;
+        if (message.Length == 0)
+        {
+            return new CustomerWhatsAppBroadcastResult(false, false, "Enter the WhatsApp message.", 0, 0, []);
+        }
+
+        if (message.Length > 1000)
+        {
+            return new CustomerWhatsAppBroadcastResult(false, false, "Message cannot be longer than 1000 characters.", 0, 0, []);
+        }
+
+        var groupName = sector + " Customers";
+
+        var rows = await LoadSectorCustomersAsync(companyId, request.Sector, cancellationToken);
+        var mobiles = rows
+            .Where(row => row.Mobile is not null)
+            .Select(row => row.Mobile!)
+            .ToList();
+
+        if (mobiles.Count == 0)
+        {
+            return new CustomerWhatsAppBroadcastResult(
+                false,
+                false,
+                "No active customers in this sector have a mobile number.",
+                0,
+                0,
+                []);
+        }
+
+        return new CustomerWhatsAppBroadcastResult(
+            true,
+            false,
+            $"WhatsApp cannot create the group \"{groupName}\" from this screen. It opened one message. In WhatsApp, make a group with that name, add these {mobiles.Count} numbers, and send the message once.",
+            0,
+            0,
+            [],
+            groupName,
+            "https://wa.me/?text=" + Uri.EscapeDataString(message),
+            mobiles);
+    }
+
+    private async Task<List<SectorCustomerRow>> LoadSectorCustomersAsync(
+        int companyId,
+        string? sector,
+        CancellationToken cancellationToken)
+    {
+        var query = _unitOfWork.Repository<Customer>()
+            .Query()
+            .Where(c => c.CompanyId == companyId && c.IsActive);
+        query = ApplySectorFilter(query, companyId, sector);
+
+        var rows = await query
+            .OrderBy(c => c.BuyerName)
+            .Select(c => new SectorCustomerRow(c.Id, c.BuyerName, c.Mobile))
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .Select(row => PakistanMobileNumber.TryFormat(row.Mobile, out var formatted)
+                ? row with { Mobile = formatted }
+                : row with { Mobile = null })
+            .ToList();
+    }
+
+    private static IQueryable<Customer> ApplySectorFilter(IQueryable<Customer> query, int companyId, string? sector)
+    {
+        if (companyId != TradeInvoiceLayout.TradeInvoiceCompanyId
+            || string.IsNullOrWhiteSpace(sector))
+        {
+            return query;
+        }
+
+        var normalized = NormalizeSectorFilter(sector);
+        return query.Where(c => c.Sector == normalized);
+    }
+
+    private static string NormalizeSectorFilter(string? sector)
+    {
+        if (string.IsNullOrWhiteSpace(sector))
+        {
+            return string.Empty;
+        }
+
+        if (!CustomerSectors.TryNormalize(sector, out var normalized) || normalized is null)
+        {
+            throw new InvalidOperationException("Select a valid sector.");
+        }
+
+        return normalized;
+    }
+
+    private static void EnsureTradeCompany(int companyId)
+    {
+        if (companyId != TradeInvoiceLayout.TradeInvoiceCompanyId)
+        {
+            throw new InvalidOperationException("Sector WhatsApp is available for this company only.");
+        }
+    }
+
+    private static string? ValidateCompanyMobile(string? mobile, bool required)
+    {
+        if (string.IsNullOrWhiteSpace(mobile))
+        {
+            return required
+                ? "Mobile is required in the format +92 000 0000000."
+                : null;
+        }
+
+        return PakistanMobileNumber.TryFormat(mobile, out _)
+            ? null
+            : "Enter the mobile number as +92 000 0000000.";
+    }
+
+    private static string? ResolveMobile(string? mobile, int companyId)
+    {
+        if (string.IsNullOrWhiteSpace(mobile))
+        {
+            return null;
+        }
+
+        if (companyId == TradeInvoiceLayout.TradeInvoiceCompanyId
+            && PakistanMobileNumber.TryFormat(mobile, out var formatted))
+        {
+            return formatted;
+        }
+
+        return mobile.Trim();
+    }
+
+    private sealed record SectorCustomerRow(int Id, string BuyerName, string? Mobile);
+
+    private static string? ResolveSector(string? sector, int companyId)
+    {
+        if (companyId != TradeInvoiceLayout.TradeInvoiceCompanyId
+            || !CustomerSectors.TryNormalize(sector, out var normalized))
+        {
+            return null;
+        }
+
+        return normalized;
+    }
 
     private static string? ResolvePartyNameUrdu(string? explicitUrdu, string englishName, int companyId)
     {
