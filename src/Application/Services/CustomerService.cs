@@ -1006,8 +1006,15 @@ public partial class CustomerService : ICustomerService
         var companyId = _currentCompany.GetRequiredCompanyId();
         EnsureTradeCompany(companyId);
         var rows = await LoadSectorCustomersAsync(companyId, sector, cancellationToken);
-        var recipients = rows.Count(row => row.Mobile is not null);
-        return new CustomerWhatsAppAudienceDto(NormalizeSectorFilter(sector), recipients, rows.Count - recipients);
+        var people = rows
+            .Where(row => row.Mobile is not null)
+            .Select(row => new CustomerWhatsAppPersonDto(row.Id, row.BuyerName, row.Mobile!))
+            .ToList();
+        return new CustomerWhatsAppAudienceDto(
+            NormalizeSectorFilter(sector),
+            people.Count,
+            rows.Count - people.Count,
+            people);
     }
 
     public async Task<CustomerWhatsAppBroadcastResult> BroadcastWhatsAppAsync(
@@ -1042,9 +1049,21 @@ public partial class CustomerService : ICustomerService
 
         var groupName = sector + " Customers";
 
+        var selectedIds = request.CustomerIds?.Where(id => id > 0).ToHashSet() ?? [];
+        if (selectedIds.Count == 0)
+        {
+            return new CustomerWhatsAppBroadcastResult(
+                false,
+                false,
+                "Choose the people to message.",
+                0,
+                0,
+                []);
+        }
+
         var rows = await LoadSectorCustomersAsync(companyId, request.Sector, cancellationToken);
         var mobiles = rows
-            .Where(row => row.Mobile is not null)
+            .Where(row => row.Mobile is not null && selectedIds.Contains(row.Id))
             .Select(row => row.Mobile!)
             .ToList();
 
@@ -1062,12 +1081,12 @@ public partial class CustomerService : ICustomerService
         return new CustomerWhatsAppBroadcastResult(
             true,
             false,
-            $"WhatsApp cannot create the group \"{groupName}\" from this screen. It opened one message. In WhatsApp, make a group with that name, add these {mobiles.Count} numbers, and send the message once.",
+            $"Adding {mobiles.Count} people to \"{groupName}\", 20 at a time. Your message is sent in that group when they are added.",
             0,
             0,
             [],
             groupName,
-            "https://wa.me/?text=" + Uri.EscapeDataString(message),
+            null,
             mobiles);
     }
 

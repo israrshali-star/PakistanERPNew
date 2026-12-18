@@ -67,15 +67,19 @@ public record CustomerSaveResult(bool Success, string? Message, CustomerDto? Cus
 
 public record NextBuyerIdDto(string BuyerId);
 
+public record CustomerWhatsAppPersonDto(int Id, string BuyerName, string Mobile);
+
 public record CustomerWhatsAppAudienceDto(
     string? Sector,
     int RecipientCount,
-    int SkippedCount);
+    int SkippedCount,
+    IReadOnlyList<CustomerWhatsAppPersonDto> People);
 
 public class CustomerWhatsAppBroadcastRequest
 {
     public string? Sector { get; set; }
     public string Message { get; set; } = string.Empty;
+    public List<int> CustomerIds { get; set; } = [];
 }
 
 public record CustomerWhatsAppRecipientDto(

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using PakistanAccountingERP.Application.DTOs;
 using PakistanAccountingERP.Application.Interfaces.Services;
 using PakistanAccountingERP.Web.Authorization;
+using PakistanAccountingERP.Web.Services;
 
 namespace PakistanAccountingERP.Web.Controllers;
 
@@ -149,12 +150,30 @@ public class CustomersApiController : ControllerBase
         try
         {
             var result = await _customerService.BroadcastWhatsAppAsync(request, cancellationToken);
+            if (result.Success && result.Mobiles is { Count: > 0 } && !string.IsNullOrWhiteSpace(result.GroupName))
+            {
+                WhatsAppGroupLauncher.Start(result.GroupName, request.Message, result.Mobiles);
+            }
+
             return result.Success ? Ok(result) : BadRequest(result);
         }
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
         }
+    }
+
+    [HttpGet("whatsapp-status")]
+    [RequirePermission("Customers.View")]
+    public IActionResult WhatsAppStatus()
+    {
+        var status = WhatsAppGroupLauncher.ReadStatus();
+        if (status is null)
+        {
+            return Ok(new { state = "idle" });
+        }
+
+        return Content(status, "application/json");
     }
 
     [HttpGet("{id:int}")]

@@ -488,6 +488,7 @@
     }
 
     var sectorWhatsAppModal = null;
+    var whatsappAdded = {};
 
     function sectorWhatsAppModalInstance() {
         if (!sectorWhatsAppModal) {
@@ -505,25 +506,56 @@
         $target.removeClass('d-none').text(message);
     }
 
+    function ensureWhatsAppAddUi() {
+        if (!$('#btn-whatsapp-add-people').length) {
+            $('#btn-whatsapp-people-all').before(
+                '<button type="button" class="btn btn-sm btn-outline-success me-2" id="btn-whatsapp-add-people">Add</button>'
+            );
+        }
+        if (!$('#whatsapp-added-people').length) {
+            $('#btn-whatsapp-people-clear').parent().after(
+                '<div class="form-label">Sending to</div><div id="whatsapp-added-people" class="border rounded p-2 small mb-3" style="max-height:140px;overflow:auto;">No people added yet.</div>'
+            );
+        }
+    }
+
     function openSectorWhatsApp() {
         var sector = $('#filter-sector').val() || '';
         if (!sector) {
             alert('Select one sector first. Each sector uses its own group, such as Elastic Customers.');
             return;
         }
+        ensureWhatsAppAddUi();
+        renderAddedPeople();
 
         showSectorWhatsAppAlert(null, null);
         $('#sector-whatsapp-links').addClass('d-none').empty();
         $.getJSON('/api/customers/whatsapp-audience', { sector: sector })
             .done(function (info) {
-                var count = info.recipientCount || info.RecipientCount || 0;
+                var people = info.people || info.People || [];
                 var skipped = info.skippedCount || info.SkippedCount || 0;
-                var text = 'Group: ' + sector + ' Customers. ' + count + ' customer(s) with a mobile.';
+                var $people = $('#sector-whatsapp-people');
+                var listed = 0;
+                $people.empty();
+                people.forEach(function (person) {
+                    var id = person.id || person.Id;
+                    var name = person.buyerName || person.BuyerName || 'Customer';
+                    var mobile = person.mobile || person.Mobile || '';
+                    if (wasWhatsAppSent(whatsAppDigits(mobile))) {
+                        return;
+                    }
+                    listed++;
+                    $people.append($('<option></option>').val(id).attr('data-mobile', mobile).text(name + ' — ' + mobile));
+                });
+                var text = sector + ' customers. Select people, click Add, then send through WhatsApp Web.';
                 if (skipped) {
-                    text += ' ' + skipped + ' active customer(s) have no usable mobile and will be skipped.';
+                    text += ' ' + skipped + ' active customer(s) have no usable mobile and are not listed.';
                 }
                 $('#sector-whatsapp-summary').text(text);
-                $('#btn-send-sector-whatsapp').prop('disabled', count === 0);
+                if (!listed) {
+                    text += ' People already sent a message are not listed.';
+                }
+                $('#btn-send-sector-whatsapp').prop('disabled', listed === 0);
                 sectorWhatsAppModalInstance().show();
             })
             .fail(function (xhr) {
@@ -531,68 +563,133 @@
             });
     }
 
-    function copyText(value) {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            return navigator.clipboard.writeText(value);
+    function whatsAppDigits(mobile) {
+        var digits = String(mobile || '').replace(/\D/g, '');
+        if (digits.charAt(0) === '0' && digits.length === 11) {
+            digits = '92' + digits.substring(1);
         }
-
-        var $area = $('<textarea></textarea>').val(value).appendTo('body').select();
-        document.execCommand('copy');
-        $area.remove();
-        return $.Deferred().resolve().promise();
+        return digits;
     }
 
-    function openSectorGroup(result) {
-        var groupName = result.groupName || result.GroupName || '';
-        var url = result.whatsAppUrl || result.WhatsAppUrl;
-        var mobiles = result.mobiles || result.Mobiles || [];
-        var $box = $('#sector-whatsapp-links');
+    function sentWhatsAppNumbers() {
+        try {
+            return JSON.parse(localStorage.getItem('paerp-whatsapp-sent') || '{}');
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function wasWhatsAppSent(digits) {
+        return !!sentWhatsAppNumbers()[digits];
+    }
+
+    function markWhatsAppSent(digits) {
+        var sent = sentWhatsAppNumbers();
+        sent[digits] = true;
+        localStorage.setItem('paerp-whatsapp-sent', JSON.stringify(sent));
+    }
+
+    function openWhatsAppPerson(people, personIndex, message) {
+        var person = people[personIndex];
+        if (wasWhatsAppSent(person.digits)) {
+            hideSentPerson(person);
+            showSectorWhatsAppAlert('success', 'A message has already been sent to ' + person.name + '.');
+            renderWebLinks(people, personIndex, message);
+            return;
+        }
+
+        markWhatsAppSent(person.digits);
+        hideSentPerson(person);
+        var url = 'https://web.whatsapp.com/send?phone=' + person.digits + '&text=' + encodeURIComponent(message);
+        window.open(url, 'whatsapp-web-send');
+        showSectorWhatsAppAlert('success', 'WhatsApp Web opened for ' + person.name + ' (' + (personIndex + 1) + ' of ' + people.length + ').');
+        renderWebLinks(people, personIndex, message);
+    }
+
+    function hideSentPerson(person) {
+        $('#sector-whatsapp-people option').filter(function () {
+            return whatsAppDigits($(this).attr('data-mobile')) === person.digits;
+        }).remove();
+        Object.keys(whatsappAdded).forEach(function (id) {
+            if (whatsappAdded[id].digits === person.digits) {
+                delete whatsappAdded[id];
+            }
+        });
+        renderAddedPeople();
+    }
+
+    function renderAddedPeople() {
+        var $box = $('#whatsapp-added-people');
+        var people = Object.keys(whatsappAdded).map(function (id) { return whatsappAdded[id]; });
         $box.empty();
-        if (groupName) {
-            $box.append($('<div class="fw-semibold mb-2"></div>').text(groupName));
+        if (!people.length) {
+            $box.text('No people added yet.');
+            return;
         }
-        if (mobiles.length) {
-            $box.append($('<div class="small text-muted mb-2"></div>').text(mobiles.length + ' numbers copied for the group.'));
-            copyText(groupName + '\n' + mobiles.join('\n'));
+        people.forEach(function (person) {
+            var $row = $('<div class="d-flex justify-content-between align-items-center gap-2"></div>');
+            $row.append($('<span></span>').text(person.name + ' — ' + person.mobile));
+            $row.append(
+                $('<button type="button" class="btn btn-link btn-sm p-0"></button>')
+                    .text('Remove')
+                    .on('click', function () {
+                        delete whatsappAdded[person.id];
+                        renderAddedPeople();
+                    })
+            );
+            $box.append($row);
+        });
+    }
+
+    function addSelectedPeople() {
+        var $selected = $('#sector-whatsapp-people option:selected');
+        if (!$selected.length) {
+            showSectorWhatsAppAlert('danger', 'Select the people, then click Add.');
+            return;
         }
-        if (url) {
-            window.open(url, '_blank');
-        }
-        $box.removeClass('d-none');
+        $selected.each(function () {
+            var id = $(this).val();
+            var mobile = $(this).attr('data-mobile') || '';
+            var name = ($(this).text() || '').split(' — ')[0];
+            whatsappAdded[id] = { id: id, name: name, mobile: mobile, digits: whatsAppDigits(mobile) };
+        });
+        renderAddedPeople();
+        showSectorWhatsAppAlert('success', Object.keys(whatsappAdded).length + ' people added. Write the message, then Send opens WhatsApp Web.');
     }
 
     function sendSectorWhatsApp() {
         var message = $('#sector-whatsapp-message').val().trim();
+        var people = Object.keys(whatsappAdded).map(function (id) { return whatsappAdded[id]; })
+            .filter(function (person) { return person.digits; });
+        if (!people.length) {
+            showSectorWhatsAppAlert('danger', 'Select people and click Add.');
+            return;
+        }
         if (!message) {
             showSectorWhatsAppAlert('danger', 'Enter the WhatsApp message.');
             return;
         }
 
-        var $btn = $('#btn-send-sector-whatsapp');
-        $btn.prop('disabled', true);
-        showSectorWhatsAppAlert(null, null);
-        $('#sector-whatsapp-links').addClass('d-none').empty();
+        openWhatsAppPerson(people, 0, message);
+    }
 
-        $.ajax({
-            url: '/api/customers/whatsapp-broadcast',
-            method: 'POST',
-            contentType: 'application/json',
-            data: JSON.stringify({
-                sector: $('#filter-sector').val() || null,
-                message: message
-            })
-        }).done(function (result) {
-            var sentByApi = result.sentByApi || result.SentByApi;
-            showSectorWhatsAppAlert('success', result.message || result.Message || 'WhatsApp ready.');
-            if (!sentByApi) {
-                openSectorGroup(result);
+    function renderWebLinks(people, currentIndex, message) {
+        var $box = $('#sector-whatsapp-links');
+        $box.empty();
+        if (people.length > 1) {
+            var nextIndex = currentIndex + 1;
+            if (nextIndex < people.length) {
+                $box.append(
+                    $('<button type="button" class="btn btn-sm btn-outline-success mb-2"></button>')
+                        .text('Next person')
+                        .on('click', function () {
+                            openWhatsAppPerson(people, nextIndex, message);
+                        })
+                );
             }
-        }).fail(function (xhr) {
-            var body = xhr && xhr.responseJSON;
-            showSectorWhatsAppAlert('danger', (body && (body.message || body.Message)) || 'Could not send WhatsApp messages.');
-        }).always(function () {
-            $btn.prop('disabled', false);
-        });
+            $box.append($('<div class="small text-muted"></div>').text('WhatsApp Web opens one chat at a time. Use Next person for the rest.'));
+        }
+        $box.removeClass('d-none');
     }
 
     function deleteCustomer(id) {
@@ -671,6 +768,13 @@
         });
         $('#btn-whatsapp-sector').on('click', openSectorWhatsApp);
         $('#btn-send-sector-whatsapp').on('click', sendSectorWhatsApp);
+        $(document).on('click', '#btn-whatsapp-add-people', addSelectedPeople);
+        $('#btn-whatsapp-people-all').on('click', function () {
+            $('#sector-whatsapp-people option').prop('selected', true);
+        });
+        $('#btn-whatsapp-people-clear').on('click', function () {
+            $('#sector-whatsapp-people option').prop('selected', false);
+        });
 
         $('#customers-table').on('click', '.btn-edit-customer', function () {
             openEditModal($(this).data('id'));

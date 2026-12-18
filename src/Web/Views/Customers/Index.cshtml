@@ -211,6 +211,15 @@
             </div>
             <div class="modal-body">
                 <p class="small text-muted mb-2" id="sector-whatsapp-summary">Select one sector. The group name is that sector plus Customers, for example Elastic Customers.</p>
+                <label class="form-label" for="sector-whatsapp-people">People</label>
+                <select class="form-select" id="sector-whatsapp-people" multiple size="8"></select>
+                <div class="d-flex gap-2 mt-1 mb-2">
+                    <button type="button" class="btn btn-sm btn-outline-success" id="btn-whatsapp-add-people">Add</button>
+                    <button type="button" class="btn btn-link btn-sm p-0" id="btn-whatsapp-people-all">Select all</button>
+                    <button type="button" class="btn btn-link btn-sm p-0" id="btn-whatsapp-people-clear">Clear</button>
+                </div>
+                <div class="form-label">Sending to</div>
+                <div id="whatsapp-added-people" class="border rounded p-2 small mb-3" style="max-height: 140px; overflow: auto;">No people added yet.</div>
                 <label class="form-label" for="sector-whatsapp-message">Message</label>
                 <textarea class="form-control" id="sector-whatsapp-message" rows="4" maxlength="1000" placeholder="One message for this sector group"></textarea>
                 <div class="alert alert-danger d-none mt-3" id="sector-whatsapp-error"></div>
