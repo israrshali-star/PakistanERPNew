@@ -3,9 +3,12 @@
 @model SalesInvoiceDetailDto
 @{
     var taxableTotal = Model.SubTotal - Model.DiscountAmount;
+    var taxRateBase = TradeInvoiceLayout.ResolveTaxRateBase(
+        taxableTotal,
+        Model.Lines.Select(l => (l.ItemType, (string?)l.ItemCode, l.Quantity, l.Price, l.Discount)));
     var combinedTaxAmount = Model.TaxAmount + Model.FurtherTax;
     var taxRateDisplay = TradeInvoiceLayout.ResolveCombinedTaxRateDisplay(
-        taxableTotal,
+        taxRateBase,
         Model.TaxAmount,
         Model.FurtherTax,
         Model.Lines.Select(l => l.TaxRate).ToList());

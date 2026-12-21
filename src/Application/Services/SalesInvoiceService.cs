@@ -2426,9 +2426,12 @@ public partial class SalesInvoiceService : ISalesInvoiceService
         }).ToList();
 
         var taxableTotal = Math.Round(invoice.SubTotal - invoice.DiscountAmount, 2);
+        var taxRateBase = TradeInvoiceLayout.ResolveTaxRateBase(
+            taxableTotal,
+            invoice.Lines.Select(l => (l.ItemType, (string?)l.ItemCode, l.Quantity, l.Price, l.Discount)));
         var combinedTaxAmount = Math.Round(invoice.TaxAmount + invoice.FurtherTax, 2);
         var taxRateDisplay = TradeInvoiceLayout.ResolveCombinedTaxRateDisplay(
-            taxableTotal,
+            taxRateBase,
             invoice.TaxAmount,
             invoice.FurtherTax,
             invoice.Lines.Select(l => l.TaxRate).ToList());

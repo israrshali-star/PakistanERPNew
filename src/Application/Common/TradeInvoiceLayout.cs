@@ -472,6 +472,23 @@ public static class TradeInvoiceLayout
     }
 
     /// <summary>
+    /// Tax is charged on goods only. Cartage and service amounts stay in the invoice total
+    /// but are excluded from the rate base so 18% tax is not shown as a diluted rate.
+    /// </summary>
+    public static decimal ResolveTaxRateBase(
+        decimal taxableTotal,
+        IEnumerable<(ItemType ItemType, string? ItemCode, decimal Quantity, decimal Price, decimal Discount)> lines)
+    {
+        var goodsTaxable = Math.Round(
+            lines
+                .Where(line => !SalesTaxSplit.IsCartageOrService(line.ItemType, line.ItemCode))
+                .Sum(line => LineAmountExTax(line.Quantity, line.Price, line.Discount)),
+            2);
+
+        return goodsTaxable > 0m ? goodsTaxable : taxableTotal;
+    }
+
+    /// <summary>
     /// Combined sales-tax + further-tax rate for display/printing, e.g. 18% sales tax + 1% further tax = 19%.
     /// Rates are derived from the actual posted amounts (header is authoritative) so a stale line
     /// tax rate cannot distort the printed figure.
