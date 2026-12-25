@@ -197,6 +197,13 @@ public static class TradeInvoiceLayout
         BulkInvoicePrintCompanyIds.Contains(companyId);
 
     /// <summary>
+    /// Companies 2, 4, 5, 6, and 7 show the item rate before 18% sales tax on the invoice view.
+    /// FBR submission and the FBR PDF do not use this column.
+    /// </summary>
+    public static bool ShowsInvoiceItemRateBeforeTax(int companyId) =>
+        BulkInvoicePrintCompanyIds.Contains(companyId);
+
+    /// <summary>
     /// Recalculate FBR line sales tax with round-half-up (AwayFromZero) so FBR validation matches.
     /// Company 3 (MIA) keeps ERP-stored line tax amounts in the FBR payload.
     /// </summary>

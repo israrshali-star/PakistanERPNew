@@ -25,6 +25,7 @@
     var taxPeriod = FbrInvoiceLayout.FormatTaxPeriod(Model.InvoiceDate);
     var invoiceTypeLabel = FbrInvoiceLayout.MapInvoiceTypeLabel(Model.InvoiceType);
     var saleType = FbrPayloadBuilder.MapSaleType(Model.ScenarioCode);
+    var showItemRate = TradeInvoiceLayout.ShowsInvoiceItemRateBeforeTax(Model.CompanyId);
     var fbrDisplayNumber = Model.FbrInvoiceNumber ?? Model.InvoiceNumber;
     var sellerNtnCnic = FbrInvoiceLayout.ResolveNtnCnic(Model.SellerNtn, null);
     var buyerNtnCnic = FbrInvoiceLayout.ResolveNtnCnic(Model.BuyerNTN, Model.BuyerCNIC);
@@ -206,6 +207,10 @@ else
                     <th>Sale type</th>
                     <th class="text-end">Qty</th>
                     <th>UoM</th>
+                    @if (showItemRate)
+                    {
+                        <th class="text-end" title="Item rate before 18% sales tax">Rate</th>
+                    }
                     <th class="text-end">Tax %</th>
                     <th class="text-end">Val ex ST</th>
                     <th class="text-end">Sales ST</th>
@@ -239,6 +244,10 @@ else
                         <td>@saleType</td>
                         <td class="text-end">@line.Quantity.ToString("N2")</td>
                         <td>@(line.Unit ?? "—")</td>
+                        @if (showItemRate)
+                        {
+                            <td class="text-end">@line.Price.ToString("N2")</td>
+                        }
                         <td class="text-end">@FbrInvoiceLayout.FormatTaxRate(line.TaxRate)</td>
                         <td class="text-end">@valueExSt.ToString("N2")</td>
                         <td class="text-end">@line.TaxAmount.ToString("N2")</td>
