@@ -101,7 +101,8 @@ public partial class CustomerService : ICustomerService
                         .Where(l => l.JournalEntry.Status == JournalStatus.Posted
                                     && l.JournalEntry.ReferenceType == ReferenceTypes.Manual)
                         .Sum(l => l.Debit - l.Credit),
-                c.IsActive))
+                c.IsActive,
+                c.Mobile))
             .ToListAsync(cancellationToken);
 
         return new DataTableResponse<CustomerListItemDto>(

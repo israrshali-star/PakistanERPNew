@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PakistanAccountingERP.Application.Common;
 using PakistanAccountingERP.Application.DTOs;
 using PakistanAccountingERP.Application.Interfaces.Services;
 using PakistanAccountingERP.Web.Authorization;
@@ -119,6 +120,26 @@ public class CustomersApiController : ControllerBase
         }
     }
 
+    [HttpGet("whatsapp-sent")]
+    [RequirePermission("Customers.View")]
+    public IActionResult WhatsAppSent()
+    {
+        return Ok(new { numbers = WhatsAppSentStore.GetNumbers() });
+    }
+
+    [HttpPost("whatsapp-sent")]
+    [RequirePermission("Customers.View")]
+    public IActionResult MarkWhatsAppSent([FromBody] WhatsAppSentRequest? request)
+    {
+        if (request?.Numbers is null || request.Numbers.Count == 0)
+        {
+            return BadRequest(new { message = "No WhatsApp numbers to save." });
+        }
+
+        WhatsAppSentStore.AddNumbers(request.Numbers);
+        return Ok(new { numbers = WhatsAppSentStore.GetNumbers() });
+    }
+
     [HttpGet("whatsapp-audience")]
     [RequirePermission("Customers.View")]
     public async Task<IActionResult> WhatsAppAudience(
@@ -168,6 +189,74 @@ public class CustomersApiController : ControllerBase
     public IActionResult WhatsAppStatus()
     {
         var status = WhatsAppGroupLauncher.ReadStatus();
+        if (status is null)
+        {
+            return Ok(new { state = "idle" });
+        }
+
+        return Content(status, "application/json");
+    }
+
+    [HttpPost("whatsapp-send")]
+    [RequirePermission("Customers.View")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> WhatsAppSend(
+        [FromBody] CustomerWhatsAppBroadcastRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            return BadRequest(new { message = "Invalid request body." });
+        }
+
+        if (WhatsAppSendLauncher.IsRunning())
+        {
+            return BadRequest(new { message = "WhatsApp is already sending. Wait until that send finishes." });
+        }
+
+        var message = request.Message?.Trim() ?? string.Empty;
+        if (message.Length == 0)
+        {
+            return BadRequest(new { message = "Enter the WhatsApp message." });
+        }
+
+        if (message.Length > 1000)
+        {
+            return BadRequest(new { message = "Message cannot be longer than 1000 characters." });
+        }
+
+        try
+        {
+            var audience = await _customerService.GetWhatsAppAudienceAsync(request.Sector, cancellationToken);
+            var selectedIds = request.CustomerIds?.Where(id => id > 0).ToHashSet() ?? [];
+            var alreadySent = WhatsAppSentStore.GetNumbers().ToHashSet(StringComparer.Ordinal);
+            var mobiles = audience.People
+                .Where(person => selectedIds.Contains(person.Id))
+                .Select(person => PakistanMobileNumber.ToWhatsAppDigits(person.Mobile))
+                .Where(digits => digits.Length == 12 && digits.StartsWith("923", StringComparison.Ordinal))
+                .Where(digits => !alreadySent.Contains(digits))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (mobiles.Count == 0)
+            {
+                return BadRequest(new { message = "Tick the remaining customers, then click Add." });
+            }
+
+            WhatsAppSendLauncher.Start(message, mobiles);
+            return Ok(new { success = true, total = mobiles.Count, message = "Sending one by one through the linked WhatsApp." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpGet("whatsapp-send-status")]
+    [RequirePermission("Customers.View")]
+    public IActionResult WhatsAppSendStatus()
+    {
+        var status = WhatsAppSendLauncher.ReadStatus();
         if (status is null)
         {
             return Ok(new { state = "idle" });

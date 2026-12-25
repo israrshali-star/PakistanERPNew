@@ -677,6 +677,20 @@ body.app-body {
     object-fit: contain;
 }
 
+.whatsapp-sent-name {
+    color: #dc3545;
+    font-weight: 600;
+}
+
+.whatsapp-sent-cross {
+    color: #dc3545;
+    font-weight: 700;
+}
+
+#sector-whatsapp-people .whatsapp-person-row.whatsapp-sent-name {
+    color: #dc3545;
+}
+
 @media print {
     .is-ab-trading {
         overflow: visible !important;

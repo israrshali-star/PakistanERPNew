@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <Content Include="logs\**\*" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="WhatsApp\send-one-by-one.mjs" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

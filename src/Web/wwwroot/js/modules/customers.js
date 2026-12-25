@@ -7,6 +7,7 @@
     var canEdit = false;
     var canDelete = false;
     var currentCompanyId = 0;
+    var whatsappSentCache = {};
     var buyerNameUrduSuggest = null;
     var HYPHENATED_TAX_ID_COMPANY_IDS = [2, 4, 5, 6, 7];
 
@@ -151,6 +152,9 @@
         $('#mobile').attr('placeholder', trade ? '+92 000 0000000' : '');
         $('#mobile').prop('required', trade);
         $('#customers-table thead th').eq(1).text(trade ? 'Business Name' : 'Name');
+        if (trade && !$('#customers-table thead th.whatsapp-tick-col').length) {
+            $('#customers-table thead th').eq(1).after('<th class="whatsapp-tick-col text-center">WhatsApp</th>');
+        }
     }
 
     function formatPakistanMobile(value) {
@@ -271,6 +275,87 @@
             });
     }
 
+    function customerTableColumns() {
+        var columns = [
+            { data: 'buyerId', render: function (d) { return '<code>' + escapeHtml(d) + '</code>'; } },
+            {
+                data: 'buyerName',
+                render: function (d, type, row) {
+                    var name = escapeHtml(d);
+                    if (type !== 'display' || !isTradeCustomerCompany()) {
+                        return type === 'display' ? name : d;
+                    }
+                    var digits = whatsAppDigits(row.mobile || row.phone);
+                    if (digits && wasWhatsAppSent(digits)) {
+                        return '<span class="whatsapp-sent-name"><i class="fa-solid fa-xmark me-1 whatsapp-sent-cross" aria-hidden="true"></i>' + name + '</span>';
+                    }
+                    return name;
+                }
+            }
+        ];
+
+        if (isTradeCustomerCompany()) {
+            columns.push({
+                data: null,
+                orderable: false,
+                className: 'text-center whatsapp-tick-col',
+                render: function (d, type, row) {
+                    var digits = whatsAppDigits(row.mobile || row.phone);
+                    if (digits && wasWhatsAppSent(digits)) {
+                        return '<span class="whatsapp-sent-cross" title="WhatsApp message already sent"><i class="fa-solid fa-xmark" aria-hidden="true"></i></span>';
+                    }
+                    return '<span class="text-muted">—</span>';
+                }
+            });
+        }
+
+        columns.push(
+            { data: 'customerType' },
+            { data: 'provinceName', defaultContent: '—' },
+            { data: 'ntn', defaultContent: '—' },
+            { data: 'phone', defaultContent: '—' },
+            {
+                data: 'openingBalance',
+                className: 'text-end text-currency',
+                render: function (d) { return formatCurrency(d); }
+            },
+            {
+                data: 'balance',
+                className: 'text-end text-currency fw-semibold',
+                render: function (d) { return formatCurrency(d); }
+            },
+            {
+                data: 'isActive',
+                render: function (d) {
+                    return d
+                        ? '<span class="badge bg-success">Active</span>'
+                        : '<span class="badge bg-secondary">Inactive</span>';
+                }
+            },
+            {
+                data: 'id',
+                orderable: false,
+                className: 'text-end',
+                render: function (id) {
+                    var actions =
+                        '<a href="/Customers/Ledger/' + id + '" class="btn btn-link btn-sm p-0 me-1" title="Ledger"><i class="fa-solid fa-book"></i></a>' +
+                        '<a href="/Customers/Statement/' + id + '" class="btn btn-link btn-sm p-0 me-1" title="Statement"><i class="fa-solid fa-file-lines"></i></a>';
+
+                    if (canEdit) {
+                        actions += '<button type="button" class="btn btn-link btn-sm p-0 me-1 btn-edit-customer" data-id="' + id + '" title="Edit"><i class="fa-solid fa-pen"></i></button>';
+                    }
+                    if (canDelete) {
+                        actions += '<button type="button" class="btn btn-link btn-sm p-0 text-danger btn-delete-customer" data-id="' + id + '" title="Delete"><i class="fa-solid fa-trash"></i></button>';
+                    }
+
+                    return actions;
+                }
+            }
+        );
+
+        return columns;
+    }
+
     function initDataTable() {
         if (dataTable) {
             return;
@@ -291,51 +376,7 @@
                     alert(getApiErrorMessage(xhr, 'Failed to load customers. Select a company from the top navbar and refresh.'));
                 }
             },
-            columns: [
-                { data: 'buyerId', render: function (d) { return '<code>' + escapeHtml(d) + '</code>'; } },
-                { data: 'buyerName' },
-                { data: 'customerType' },
-                { data: 'provinceName', defaultContent: '—' },
-                { data: 'ntn', defaultContent: '—' },
-                { data: 'phone', defaultContent: '—' },
-                {
-                    data: 'openingBalance',
-                    className: 'text-end text-currency',
-                    render: function (d) { return formatCurrency(d); }
-                },
-                {
-                    data: 'balance',
-                    className: 'text-end text-currency fw-semibold',
-                    render: function (d) { return formatCurrency(d); }
-                },
-                {
-                    data: 'isActive',
-                    render: function (d) {
-                        return d
-                            ? '<span class="badge bg-success">Active</span>'
-                            : '<span class="badge bg-secondary">Inactive</span>';
-                    }
-                },
-                {
-                    data: 'id',
-                    orderable: false,
-                    className: 'text-end',
-                    render: function (id) {
-                        var actions =
-                            '<a href="/Customers/Ledger/' + id + '" class="btn btn-link btn-sm p-0 me-1" title="Ledger"><i class="fa-solid fa-book"></i></a>' +
-                            '<a href="/Customers/Statement/' + id + '" class="btn btn-link btn-sm p-0 me-1" title="Statement"><i class="fa-solid fa-file-lines"></i></a>';
-
-                        if (canEdit) {
-                            actions += '<button type="button" class="btn btn-link btn-sm p-0 me-1 btn-edit-customer" data-id="' + id + '" title="Edit"><i class="fa-solid fa-pen"></i></button>';
-                        }
-                        if (canDelete) {
-                            actions += '<button type="button" class="btn btn-link btn-sm p-0 text-danger btn-delete-customer" data-id="' + id + '" title="Delete"><i class="fa-solid fa-trash"></i></button>';
-                        }
-
-                        return actions;
-                    }
-                }
-            ],
+            columns: customerTableColumns(),
             order: [[1, 'asc']],
             pageLength: 25,
             language: { emptyTable: 'No customers found.' }
@@ -541,20 +582,27 @@
                     var id = person.id || person.Id;
                     var name = person.buyerName || person.BuyerName || 'Customer';
                     var mobile = person.mobile || person.Mobile || '';
-                    if (wasWhatsAppSent(whatsAppDigits(mobile))) {
-                        return;
+                    var sent = wasWhatsAppSent(whatsAppDigits(mobile));
+                    var $row = $('<label class="d-flex align-items-center gap-2 mb-1 whatsapp-person-row"></label>').attr('data-mobile', mobile);
+                    var $check = $('<input type="checkbox" class="form-check-input whatsapp-person-check mt-0" />')
+                        .val(id)
+                        .attr('data-mobile', mobile)
+                        .attr('data-name', name);
+                    if (sent) {
+                        $row.addClass('whatsapp-sent-name');
+                        $row.append($('<span class="whatsapp-sent-cross" title="Already sent"></span>').html('<i class="fa-solid fa-xmark" aria-hidden="true"></i>'));
+                    } else {
+                        listed++;
+                        $row.append($check);
                     }
-                    listed++;
-                    $people.append($('<option></option>').val(id).attr('data-mobile', mobile).text(name + ' — ' + mobile));
+                    $row.append($('<span></span>').text(name + ' — ' + mobile + (sent ? ' — Already sent' : '')));
+                    $people.append($row);
                 });
-                var text = sector + ' customers. Select people, click Add, then send through WhatsApp Web.';
+                var text = sector + ' customers. Tick the remaining people, click Add, then Send. Messages go one by one through the WhatsApp linked on this computer. A red cross means the message was already sent.';
                 if (skipped) {
                     text += ' ' + skipped + ' active customer(s) have no usable mobile and are not listed.';
                 }
                 $('#sector-whatsapp-summary').text(text);
-                if (!listed) {
-                    text += ' People already sent a message are not listed.';
-                }
                 $('#btn-send-sector-whatsapp').prop('disabled', listed === 0);
                 sectorWhatsAppModalInstance().show();
             })
@@ -572,11 +620,50 @@
     }
 
     function sentWhatsAppNumbers() {
+        var sent = {};
+        Object.keys(whatsappSentCache).forEach(function (digits) {
+            sent[digits] = true;
+        });
         try {
-            return JSON.parse(localStorage.getItem('paerp-whatsapp-sent') || '{}');
+            var local = JSON.parse(localStorage.getItem('paerp-whatsapp-sent') || '{}');
+            Object.keys(local).forEach(function (digits) {
+                if (local[digits]) {
+                    sent[digits] = true;
+                }
+            });
         } catch (e) {
-            return {};
+            return sent;
         }
+        return sent;
+    }
+
+    function rememberWhatsAppSent(digits) {
+        if (!digits) {
+            return;
+        }
+        whatsappSentCache[digits] = true;
+        var sent = sentWhatsAppNumbers();
+        sent[digits] = true;
+        localStorage.setItem('paerp-whatsapp-sent', JSON.stringify(sent));
+    }
+
+    function loadWhatsAppSentNumbers() {
+        return $.getJSON('/api/customers/whatsapp-sent')
+            .done(function (info) {
+                var numbers = info.numbers || info.Numbers || [];
+                numbers.forEach(function (digits) {
+                    rememberWhatsAppSent(String(digits));
+                });
+                var localNumbers = Object.keys(sentWhatsAppNumbers());
+                if (localNumbers.length) {
+                    $.ajax({
+                        url: '/api/customers/whatsapp-sent',
+                        method: 'POST',
+                        contentType: 'application/json',
+                        data: JSON.stringify({ numbers: localNumbers })
+                    });
+                }
+            });
     }
 
     function wasWhatsAppSent(digits) {
@@ -584,32 +671,35 @@
     }
 
     function markWhatsAppSent(digits) {
-        var sent = sentWhatsAppNumbers();
-        sent[digits] = true;
-        localStorage.setItem('paerp-whatsapp-sent', JSON.stringify(sent));
-    }
-
-    function openWhatsAppPerson(people, personIndex, message) {
-        var person = people[personIndex];
-        if (wasWhatsAppSent(person.digits)) {
-            hideSentPerson(person);
-            showSectorWhatsAppAlert('success', 'A message has already been sent to ' + person.name + '.');
-            renderWebLinks(people, personIndex, message);
-            return;
+        rememberWhatsAppSent(digits);
+        $.ajax({
+            url: '/api/customers/whatsapp-sent',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ numbers: [digits] })
+        });
+        if (dataTable) {
+            dataTable.ajax.reload(null, false);
         }
-
-        markWhatsAppSent(person.digits);
-        hideSentPerson(person);
-        var url = 'https://web.whatsapp.com/send?phone=' + person.digits + '&text=' + encodeURIComponent(message);
-        window.open(url, 'whatsapp-web-send');
-        showSectorWhatsAppAlert('success', 'WhatsApp Web opened for ' + person.name + ' (' + (personIndex + 1) + ' of ' + people.length + ').');
-        renderWebLinks(people, personIndex, message);
     }
 
     function hideSentPerson(person) {
-        $('#sector-whatsapp-people option').filter(function () {
-            return whatsAppDigits($(this).attr('data-mobile')) === person.digits;
-        }).remove();
+        $('#sector-whatsapp-people .whatsapp-person-row').filter(function () {
+            var mobile = $(this).find('.whatsapp-person-check').attr('data-mobile') || $(this).attr('data-mobile') || '';
+            return whatsAppDigits(mobile) === person.digits;
+        }).each(function () {
+            var $row = $(this);
+            var $label = $row.find('span').last();
+            var label = $label.text() || '';
+            if (label.indexOf(' — Already sent') < 0) {
+                $label.text(label + ' — Already sent');
+            }
+            $row.find('.whatsapp-person-check').remove();
+            if (!$row.find('.whatsapp-sent-cross').length) {
+                $row.prepend($('<span class="whatsapp-sent-cross" title="Already sent"></span>').html('<i class="fa-solid fa-xmark" aria-hidden="true"></i>'));
+            }
+            $row.addClass('whatsapp-sent-name').attr('data-mobile', person.mobile || '');
+        });
         Object.keys(whatsappAdded).forEach(function (id) {
             if (whatsappAdded[id].digits === person.digits) {
                 delete whatsappAdded[id];
@@ -642,27 +732,33 @@
     }
 
     function addSelectedPeople() {
-        var $selected = $('#sector-whatsapp-people option:selected');
+        var $selected = $('#sector-whatsapp-people .whatsapp-person-check:checked').filter(function () {
+            return !$(this).prop('disabled');
+        });
         if (!$selected.length) {
-            showSectorWhatsAppAlert('danger', 'Select the people, then click Add.');
+            showSectorWhatsAppAlert('danger', 'Tick the people, then click Add.');
             return;
         }
         $selected.each(function () {
-            var id = $(this).val();
             var mobile = $(this).attr('data-mobile') || '';
-            var name = ($(this).text() || '').split(' — ')[0];
-            whatsappAdded[id] = { id: id, name: name, mobile: mobile, digits: whatsAppDigits(mobile) };
+            var digits = whatsAppDigits(mobile);
+            if ($(this).prop('disabled') || wasWhatsAppSent(digits)) {
+                return;
+            }
+            var id = $(this).val();
+            var name = $(this).attr('data-name') || 'Customer';
+            whatsappAdded[id] = { id: id, name: name, mobile: mobile, digits: digits };
         });
         renderAddedPeople();
-        showSectorWhatsAppAlert('success', Object.keys(whatsappAdded).length + ' people added. Write the message, then Send opens WhatsApp Web.');
+        showSectorWhatsAppAlert('success', Object.keys(whatsappAdded).length + ' people added. Write the message, then Send.');
     }
 
     function sendSectorWhatsApp() {
         var message = $('#sector-whatsapp-message').val().trim();
         var people = Object.keys(whatsappAdded).map(function (id) { return whatsappAdded[id]; })
-            .filter(function (person) { return person.digits; });
+            .filter(function (person) { return person.digits && !wasWhatsAppSent(person.digits); });
         if (!people.length) {
-            showSectorWhatsAppAlert('danger', 'Select people and click Add.');
+            showSectorWhatsAppAlert('danger', 'Tick the remaining people, then click Add.');
             return;
         }
         if (!message) {
@@ -670,26 +766,64 @@
             return;
         }
 
-        openWhatsAppPerson(people, 0, message);
+        var $send = $('#btn-send-sector-whatsapp');
+        $send.prop('disabled', true);
+        $('#sector-whatsapp-links').addClass('d-none').empty();
+        $.ajax({
+            url: '/api/customers/whatsapp-send',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                sector: $('#filter-sector').val() || '',
+                message: message,
+                customerIds: people.map(function (person) { return parseInt(person.id, 10); })
+            })
+        })
+            .done(function (result) {
+                showSectorWhatsAppAlert('success', result.message || 'Sending one by one through the linked WhatsApp.');
+                pollWhatsAppSend(people);
+            })
+            .fail(function (xhr) {
+                $send.prop('disabled', false);
+                showSectorWhatsAppAlert('danger', getApiErrorMessage(xhr, 'Could not start WhatsApp sending.'));
+            });
     }
 
-    function renderWebLinks(people, currentIndex, message) {
-        var $box = $('#sector-whatsapp-links');
-        $box.empty();
-        if (people.length > 1) {
-            var nextIndex = currentIndex + 1;
-            if (nextIndex < people.length) {
-                $box.append(
-                    $('<button type="button" class="btn btn-sm btn-outline-success mb-2"></button>')
-                        .text('Next person')
-                        .on('click', function () {
-                            openWhatsAppPerson(people, nextIndex, message);
-                        })
-                );
-            }
-            $box.append($('<div class="small text-muted"></div>').text('WhatsApp Web opens one chat at a time. Use Next person for the rest.'));
-        }
-        $box.removeClass('d-none');
+    function pollWhatsAppSend(people) {
+        $.getJSON('/api/customers/whatsapp-send-status')
+            .done(function (status) {
+                var state = status.state || status.State || '';
+                var sentNumbers = status.sentNumbers || status.SentNumbers || [];
+                sentNumbers.forEach(function (digits) {
+                    var person = people.filter(function (item) { return item.digits === String(digits); })[0];
+                    if (person && !wasWhatsAppSent(person.digits)) {
+                        rememberWhatsAppSent(person.digits);
+                        hideSentPerson(person);
+                    }
+                });
+                if (sentNumbers.length && dataTable) {
+                    dataTable.ajax.reload(null, false);
+                }
+
+                if (state === 'starting' || state === 'sending' || state === 'connected') {
+                    var sent = status.sent || status.Sent || 0;
+                    var total = status.total || status.Total || people.length;
+                    showSectorWhatsAppAlert('success', 'Sending one by one. Sent ' + sent + ' of ' + total + '.');
+                    window.setTimeout(function () { pollWhatsAppSend(people); }, 1500);
+                    return;
+                }
+
+                $('#btn-send-sector-whatsapp').prop('disabled', false);
+                if (state === 'done') {
+                    showSectorWhatsAppAlert('success', status.message || status.Message || 'Messages sent one by one.');
+                    return;
+                }
+                showSectorWhatsAppAlert('danger', status.message || status.Message || 'WhatsApp sending stopped.');
+            })
+            .fail(function (xhr) {
+                $('#btn-send-sector-whatsapp').prop('disabled', false);
+                showSectorWhatsAppAlert('danger', getApiErrorMessage(xhr, 'Could not read WhatsApp send status.'));
+            });
     }
 
     function deleteCustomer(id) {
@@ -729,7 +863,9 @@
                     applyCompanyCustomerFields();
                     syncTaxIdFormatHints();
                     hideCompanyWarning();
-                    initDataTable();
+                    loadWhatsAppSentNumbers().always(function () {
+                        initDataTable();
+                    });
                 })
                 .fail(function () {
                     showCompanyWarning();
@@ -770,10 +906,18 @@
         $('#btn-send-sector-whatsapp').on('click', sendSectorWhatsApp);
         $(document).on('click', '#btn-whatsapp-add-people', addSelectedPeople);
         $('#btn-whatsapp-people-all').on('click', function () {
-            $('#sector-whatsapp-people option').prop('selected', true);
+            $('#sector-whatsapp-people .whatsapp-person-check').each(function () {
+                if (!$(this).prop('disabled')) {
+                    $(this).prop('checked', true);
+                }
+            });
         });
         $('#btn-whatsapp-people-clear').on('click', function () {
-            $('#sector-whatsapp-people option').prop('selected', false);
+            $('#sector-whatsapp-people .whatsapp-person-check').each(function () {
+                if (!$(this).prop('disabled')) {
+                    $(this).prop('checked', false);
+                }
+            });
         });
 
         $('#customers-table').on('click', '.btn-edit-customer', function () {

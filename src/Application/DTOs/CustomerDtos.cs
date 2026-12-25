@@ -37,7 +37,8 @@ public record CustomerListItemDto(
     string? Phone,
     decimal OpeningBalance,
     decimal Balance,
-    bool IsActive);
+    bool IsActive,
+    string? Mobile = null);
 
 public class CustomerSaveRequest
 {
@@ -68,6 +69,11 @@ public record CustomerSaveResult(bool Success, string? Message, CustomerDto? Cus
 public record NextBuyerIdDto(string BuyerId);
 
 public record CustomerWhatsAppPersonDto(int Id, string BuyerName, string Mobile);
+
+public class WhatsAppSentRequest
+{
+    public List<string> Numbers { get; set; } = [];
+}
 
 public record CustomerWhatsAppAudienceDto(
     string? Sector,
