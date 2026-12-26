@@ -598,12 +598,13 @@
                     $row.append($('<span></span>').text(name + ' — ' + mobile + (sent ? ' — Already sent' : '')));
                     $people.append($row);
                 });
-                var text = sector + ' customers. Tick the remaining people, click Add, then Send. Messages go one by one through the WhatsApp linked on this computer. A red cross means the message was already sent.';
+                var text = sector + ' customers. Tick the remaining people, click Add, then Send. Messages go one by one through WhatsApp Web or the WhatsApp app. A red cross means the message was already sent.';
                 if (skipped) {
                     text += ' ' + skipped + ' active customer(s) have no usable mobile and are not listed.';
                 }
                 $('#sector-whatsapp-summary').text(text);
                 $('#btn-send-sector-whatsapp').prop('disabled', listed === 0);
+                refreshWhatsAppConnection();
                 sectorWhatsAppModalInstance().show();
             })
             .fail(function (xhr) {
@@ -753,6 +754,25 @@
         showSectorWhatsAppAlert('success', Object.keys(whatsappAdded).length + ' people added. Write the message, then Send.');
     }
 
+    function refreshWhatsAppConnection() {
+        $('#sector-whatsapp-connection').text('Checking WhatsApp connection...');
+        $.getJSON('/api/customers/whatsapp-connection')
+            .done(function (info) {
+                var ready = info.ready === true || info.Ready === true;
+                var message = info.message || info.Message || (ready ? 'WhatsApp is connected.' : 'Connect WhatsApp Web or open the WhatsApp app.');
+                $('#sector-whatsapp-connection')
+                    .toggleClass('text-success', ready)
+                    .toggleClass('text-danger', !ready)
+                    .text(message);
+            })
+            .fail(function () {
+                $('#sector-whatsapp-connection')
+                    .removeClass('text-success')
+                    .addClass('text-danger')
+                    .text('Could not check the WhatsApp connection.');
+            });
+    }
+
     function sendSectorWhatsApp() {
         var message = $('#sector-whatsapp-message').val().trim();
         var people = Object.keys(whatsappAdded).map(function (id) { return whatsappAdded[id]; })
@@ -780,7 +800,7 @@
             })
         })
             .done(function (result) {
-                showSectorWhatsAppAlert('success', result.message || 'Sending one by one through the linked WhatsApp.');
+                showSectorWhatsAppAlert('success', result.message || 'Sending one by one through WhatsApp Web or the WhatsApp app.');
                 pollWhatsAppSend(people);
             })
             .fail(function (xhr) {
@@ -904,6 +924,16 @@
         });
         $('#btn-whatsapp-sector').on('click', openSectorWhatsApp);
         $('#btn-send-sector-whatsapp').on('click', sendSectorWhatsApp);
+        $('#btn-whatsapp-connect-web').on('click', function () {
+            window.open('https://web.whatsapp.com/', 'whatsapp-web');
+            showSectorWhatsAppAlert('success', 'Connect WhatsApp Web, then click Send.');
+            window.setTimeout(refreshWhatsAppConnection, 1500);
+        });
+        $('#btn-whatsapp-connect-app').on('click', function () {
+            window.location.href = 'whatsapp:';
+            showSectorWhatsAppAlert('success', 'Open the WhatsApp app and keep it connected, then click Send.');
+            window.setTimeout(refreshWhatsAppConnection, 1500);
+        });
         $(document).on('click', '#btn-whatsapp-add-people', addSelectedPeople);
         $('#btn-whatsapp-people-all').on('click', function () {
             $('#sector-whatsapp-people .whatsapp-person-check').each(function () {

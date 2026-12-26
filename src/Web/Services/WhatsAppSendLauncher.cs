@@ -29,14 +29,8 @@ public static class WhatsAppSendLauncher
 
         StopExisting();
 
-        var node = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe");
-        if (!File.Exists(node))
-        {
-            WriteFailed(dir, "WhatsApp helper is not installed on this computer.");
-            return;
-        }
-
-        if (!File.Exists(Path.Combine(dir, "send-one-by-one.mjs")))
+        var script = Path.Combine(dir, "send-one-by-one.ps1");
+        if (!File.Exists(script))
         {
             WriteFailed(dir, "WhatsApp send helper is missing on this computer.");
             return;
@@ -44,8 +38,8 @@ public static class WhatsAppSendLauncher
 
         Process.Start(new ProcessStartInfo
         {
-            FileName = node,
-            Arguments = "send-one-by-one.mjs",
+            FileName = "powershell",
+            Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File send-one-by-one.ps1",
             WorkingDirectory = dir,
             CreateNoWindow = true,
             UseShellExecute = false
@@ -56,6 +50,56 @@ public static class WhatsAppSendLauncher
     {
         var path = Path.Combine(HelperDirectory(), "send-status.json");
         return File.Exists(path) ? File.ReadAllText(path) : null;
+    }
+
+    public static object ReadConnection()
+    {
+        var dir = HelperDirectory();
+        Directory.CreateDirectory(dir);
+        CopyHelper(dir);
+        var script = Path.Combine(dir, "send-one-by-one.ps1");
+        if (!File.Exists(script))
+        {
+            return new { channel = "none", ready = false, message = "WhatsApp send helper is missing on this computer." };
+        }
+
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = "powershell",
+                Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File send-one-by-one.ps1 -Check",
+                WorkingDirectory = dir,
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            if (process is null)
+            {
+                return new { channel = "none", ready = false, message = "Could not check the WhatsApp connection." };
+            }
+
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(15000);
+            if (string.IsNullOrWhiteSpace(output))
+            {
+                return new { channel = "none", ready = false, message = "Connect WhatsApp Web or open the WhatsApp app, then send again." };
+            }
+
+            using var document = JsonDocument.Parse(output);
+            var root = document.RootElement;
+            return new
+            {
+                channel = root.TryGetProperty("channel", out var channel) ? channel.GetString() : "none",
+                ready = root.TryGetProperty("ready", out var ready) && ready.ValueKind == JsonValueKind.True,
+                message = root.TryGetProperty("message", out var message) ? message.GetString() : null
+            };
+        }
+        catch
+        {
+            return new { channel = "none", ready = false, message = "Could not check the WhatsApp connection." };
+        }
     }
 
     public static bool IsRunning()
@@ -80,10 +124,10 @@ public static class WhatsAppSendLauncher
 
     private static void CopyHelper(string dir)
     {
-        var source = Path.Combine(AppContext.BaseDirectory, "WhatsApp", "send-one-by-one.mjs");
+        var source = Path.Combine(AppContext.BaseDirectory, "WhatsApp", "send-one-by-one.ps1");
         if (File.Exists(source))
         {
-            File.Copy(source, Path.Combine(dir, "send-one-by-one.mjs"), overwrite: true);
+            File.Copy(source, Path.Combine(dir, "send-one-by-one.ps1"), overwrite: true);
         }
     }
 
@@ -107,7 +151,7 @@ public static class WhatsAppSendLauncher
             using var stop = Process.Start(new ProcessStartInfo
             {
                 FileName = "powershell",
-                Arguments = "-NoProfile -Command \"Get-CimInstance Win32_Process -Filter \\\"Name='node.exe'\\\" | Where-Object { $_.CommandLine -like '*send-one-by-one.mjs*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }\"",
+                Arguments = "-NoProfile -Command \"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*send-one-by-one.ps1*' -or $_.CommandLine -like '*send-one-by-one.mjs*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }\"",
                 CreateNoWindow = true,
                 UseShellExecute = false
             });

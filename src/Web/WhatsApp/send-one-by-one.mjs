@@ -123,7 +123,7 @@ async function connect() {
         const { connection, lastDisconnect, qr } = update
         if (qr) {
             finished = true
-            writeStatus({ state: 'failed', message: 'WhatsApp is not linked on this computer. Link it, then send again.' })
+            writeStatus({ state: 'failed', message: 'The WhatsApp link used by this program was disconnected. WhatsApp Web or WhatsApp Desktop being open is a separate connection. Link WhatsApp again, then send.' })
             process.exit(1)
         }
         if (connection === 'open' && !started) {
@@ -140,7 +140,7 @@ async function connect() {
             const code = lastDisconnect?.error?.output?.statusCode
             if (code === DisconnectReason.loggedOut) {
                 finished = true
-                writeStatus({ state: 'failed', message: 'WhatsApp is not linked on this computer. Link it, then send again.' })
+                writeStatus({ state: 'failed', message: 'The WhatsApp link used by this program was disconnected. WhatsApp Web or WhatsApp Desktop being open is a separate connection. Link WhatsApp again, then send.' })
                 process.exit(1)
             }
             connect()

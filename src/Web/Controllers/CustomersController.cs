@@ -244,7 +244,7 @@ public class CustomersApiController : ControllerBase
             }
 
             WhatsAppSendLauncher.Start(message, mobiles);
-            return Ok(new { success = true, total = mobiles.Count, message = "Sending one by one through the linked WhatsApp." });
+            return Ok(new { success = true, total = mobiles.Count, message = "Sending one by one through WhatsApp Web or the WhatsApp app." });
         }
         catch (InvalidOperationException ex)
         {
@@ -263,6 +263,13 @@ public class CustomersApiController : ControllerBase
         }
 
         return Content(status, "application/json");
+    }
+
+    [HttpGet("whatsapp-connection")]
+    [RequirePermission("Customers.View")]
+    public IActionResult WhatsAppConnection()
+    {
+        return Ok(WhatsAppSendLauncher.ReadConnection());
     }
 
     [HttpGet("{id:int}")]
