@@ -60,6 +60,7 @@ public static class DependencyInjection
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<ICurrentCompanyService, CurrentCompanyService>();
         services.AddScoped<IPermissionService, PermissionService>();
+        services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IRolePermissionManagementService, RolePermissionManagementService>();
         services.AddScoped<IAuthService, AuthService>();

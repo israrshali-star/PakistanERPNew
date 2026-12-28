@@ -217,6 +217,34 @@ body.app-body {
     padding: 0.35rem 0.5rem;
 }
 
+.notification-badge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 1.1rem;
+    padding: 0.1rem 0.3rem;
+    border-radius: 999px;
+    background: #dc3545;
+    color: #fff;
+    font-size: 0.65rem;
+    line-height: 1.1;
+}
+
+.notification-menu {
+    width: min(360px, calc(100vw - 1.5rem));
+    max-height: 420px;
+    overflow: auto;
+}
+
+.notification-item {
+    white-space: normal;
+    border-bottom: 1px solid #eee;
+}
+
+.notification-unread {
+    background: #f4fbf6;
+}
+
 .user-menu-btn {
     display: flex;
     align-items: center;

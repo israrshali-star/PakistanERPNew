@@ -25,6 +25,7 @@ public partial class SalesInvoiceService : ISalesInvoiceService
     private readonly IItemCartonSyncService _itemCartonSyncService;
     private readonly ISalesInvoicePdfService _salesInvoicePdfService;
     private readonly ICustomerReceiptInvoiceAllocationService _invoiceAllocationService;
+    private readonly INotificationService _notifications;
     private readonly ILogger<SalesInvoiceService> _logger;
 
     private const string CartageItemCode = "ITEM-0002";
@@ -40,6 +41,7 @@ public partial class SalesInvoiceService : ISalesInvoiceService
         IItemCartonSyncService itemCartonSyncService,
         ISalesInvoicePdfService salesInvoicePdfService,
         ICustomerReceiptInvoiceAllocationService invoiceAllocationService,
+        INotificationService notifications,
         ILogger<SalesInvoiceService> logger)
     {
         _unitOfWork = unitOfWork;
@@ -52,6 +54,7 @@ public partial class SalesInvoiceService : ISalesInvoiceService
         _itemCartonSyncService = itemCartonSyncService;
         _salesInvoicePdfService = salesInvoicePdfService;
         _invoiceAllocationService = invoiceAllocationService;
+        _notifications = notifications;
         _logger = logger;
     }
 
@@ -115,6 +118,7 @@ public partial class SalesInvoiceService : ISalesInvoiceService
 
         var recordsFiltered = await query.CountAsync(cancellationToken);
         var allowPostedEdit = IsSuperAdmin();
+        var canApprove = CanApproveInvoices();
         query = ApplyOrdering(query, request);
 
         if (request.Length > 0)
@@ -135,7 +139,7 @@ public partial class SalesInvoiceService : ISalesInvoiceService
                 allowPostedEdit
                     ? i.Status != InvoiceStatus.Cancelled
                     : i.Status == InvoiceStatus.Draft,
-                i.Status == InvoiceStatus.Draft,
+                canApprove && i.Status == InvoiceStatus.Draft,
                 i.Status == InvoiceStatus.Posted && i.FbrSubmittedAt == null,
                 i.FbrSubmittedAt != null,
                 i.FbrSubmittedAt == null,
@@ -623,9 +627,33 @@ public partial class SalesInvoiceService : ISalesInvoiceService
             _logger.LogWarning(ex, "Audit log failed for sales invoice {InvoiceId}", entity.Id);
         }
 
+        if (!CanApproveInvoices())
+        {
+            try
+            {
+                await _notifications.NotifyInvoiceAwaitingApprovalAsync(
+                    companyId,
+                    entity.Id,
+                    entity.InvoiceNumber,
+                    entity.CreatedBy ?? _currentUser.UserName ?? "A user",
+                    cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not notify admin about invoice {InvoiceId}", entity.Id);
+            }
+        }
+
         var savedMessage = string.Equals(requestedNumber, entity.InvoiceNumber, StringComparison.OrdinalIgnoreCase)
             ? null
             : $"Invoice number {requestedNumber} was already used. This invoice was saved as {entity.InvoiceNumber}.";
+        if (!CanApproveInvoices())
+        {
+            savedMessage = string.IsNullOrWhiteSpace(savedMessage)
+                ? "Invoice saved and sent to admin for approval."
+                : savedMessage + " Invoice sent to admin for approval.";
+        }
+
         return new SalesInvoiceSaveResult(true, savedMessage, entity.Id);
     }
 
@@ -1245,6 +1273,11 @@ public partial class SalesInvoiceService : ISalesInvoiceService
             return new SalesInvoiceActionResult(false, "Invoice not found.", null);
         }
 
+        if (!CanApproveInvoices())
+        {
+            return new SalesInvoiceActionResult(false, "Only an admin can approve an invoice.", null);
+        }
+
         if (invoice.Status != InvoiceStatus.Draft)
         {
             return new SalesInvoiceActionResult(false, "Only draft invoices can be posted.", null);
@@ -1572,6 +1605,7 @@ public partial class SalesInvoiceService : ISalesInvoiceService
         }
 
         await TryAuditAsync("Post", id.ToString(), InvoiceStatus.Draft.ToString(), InvoiceStatus.Posted.ToString(), cancellationToken);
+        await TryMarkInvoiceNotificationsReadAsync(id, cancellationToken);
 
         var detail = await GetDetailAsync(id, cancellationToken);
         return new SalesInvoiceActionResult(true, "Invoice posted to the general ledger.", detail);
@@ -1701,6 +1735,7 @@ public partial class SalesInvoiceService : ISalesInvoiceService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         await TryAuditAsync("Cancel", id.ToString(), InvoiceStatus.Draft.ToString(), InvoiceStatus.Cancelled.ToString(), cancellationToken);
+        await TryMarkInvoiceNotificationsReadAsync(id, cancellationToken);
 
         var detail = await GetDetailAsync(id, cancellationToken);
         return new SalesInvoiceActionResult(true, "Invoice cancelled.", detail);
@@ -1793,6 +1828,7 @@ public partial class SalesInvoiceService : ISalesInvoiceService
         }
 
         await TryAuditAsync("Delete", id.ToString(), invoiceNumber, null, cancellationToken);
+        await TryMarkInvoiceNotificationsReadAsync(id, cancellationToken);
 
         return new SalesInvoiceActionResult(true, "Invoice deleted.", null);
     }
@@ -2909,6 +2945,23 @@ public partial class SalesInvoiceService : ISalesInvoiceService
 
     private bool IsSuperAdmin() =>
         _currentUser.Roles.Any(r => string.Equals(r, "SuperAdmin", StringComparison.OrdinalIgnoreCase));
+
+    private bool CanApproveInvoices() =>
+        _currentUser.Roles.Any(r =>
+            string.Equals(r, "SuperAdmin", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase));
+
+    private async Task TryMarkInvoiceNotificationsReadAsync(int invoiceId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _notifications.MarkInvoiceNotificationsReadAsync(invoiceId, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not clear approval notifications for invoice {InvoiceId}", invoiceId);
+        }
+    }
 
     private async Task<string?> RefreshPostedInvoiceAsync(
         SalesInvoice invoice,

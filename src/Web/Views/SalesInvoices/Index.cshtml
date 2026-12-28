@@ -4,11 +4,13 @@
     ViewData["Title"] = "Sales Invoices";
     var canEdit = await PermissionService.HasPermissionAsync("Sales.Edit");
     var canDelete = await PermissionService.HasPermissionAsync("Sales.Delete");
+    var canApprove = User.IsInRole("SuperAdmin") || User.IsInRole("Admin");
 }
 
 <div id="sales-invoice-permissions" class="d-none"
      data-can-edit="@canEdit.ToString().ToLower()"
-     data-can-delete="@canDelete.ToString().ToLower()"></div>
+     data-can-delete="@canDelete.ToString().ToLower()"
+     data-can-approve="@canApprove.ToString().ToLower()"></div>
 
 <div id="sales-company-warning" class="alert alert-warning d-none mb-3"></div>
 

@@ -3,6 +3,7 @@
 
     var dataTable = null;
     var canEdit = false;
+    var canApprove = false;
     var canDelete = false;
     var bulkPrintEnabled = false;
     var bulkFbrEnabled = false;
@@ -412,7 +413,7 @@
                     render: function (d, type, row) {
                         var cls = d === 'Posted' ? 'bg-success' : d === 'Cancelled' ? 'bg-danger' : 'bg-secondary';
                         var html = '<span class="badge ' + cls + '">' + escapeHtml(d) + '</span>';
-                        if (canEdit && row.canPost) {
+                        if (canApprove && row.canPost) {
                             html += ' <button type="button" class="btn btn-success btn-sm py-0 px-2 ms-1 btn-post-invoice" data-id="' + row.id + '" title="Approve">' +
                                 '<i class="fa-solid fa-check"></i></button>';
                         }
@@ -451,7 +452,7 @@
                     width: '1%',
                     render: function (id, type, row) {
                         var parts = [];
-                        if (canEdit && row.canPost) {
+                        if (canApprove && row.canPost) {
                             parts.push(renderActionControl({
                                 id: id,
                                 title: 'Approve',
@@ -554,6 +555,7 @@
     $(function () {
         canEdit = $('#sales-invoice-permissions').data('can-edit') === true;
         canDelete = $('#sales-invoice-permissions').data('can-delete') === true;
+        canApprove = $('#sales-invoice-permissions').data('can-approve') === true;
 
         initDefaultDateFilters();
         $('#btn-apply-filter').on('click', function () {

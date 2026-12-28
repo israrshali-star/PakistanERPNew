@@ -40,6 +40,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<SalesInvoice> SalesInvoices => Set<SalesInvoice>();
     public DbSet<SalesInvoiceLine> SalesInvoiceLines => Set<SalesInvoiceLine>();
     public DbSet<SalesInvoiceAttachment> SalesInvoiceAttachments => Set<SalesInvoiceAttachment>();
+    public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
     public DbSet<CustomerReceipt> CustomerReceipts => Set<CustomerReceipt>();
     public DbSet<CustomerReceiptAttachment> CustomerReceiptAttachments => Set<CustomerReceiptAttachment>();
     public DbSet<VendorBill> VendorBills => Set<VendorBill>();
