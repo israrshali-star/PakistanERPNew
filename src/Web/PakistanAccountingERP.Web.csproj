@@ -2,7 +2,8 @@
 
   <ItemGroup>
     <Content Include="logs\**\*" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="WhatsApp\send-one-by-one.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Update="WhatsApp\send-one-by-one.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Update="WhatsApp\start-whatsapp-helper.bat" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -22,7 +23,9 @@
   </ItemGroup>
 
   <Target Name="EnsurePublishFolders" AfterTargets="Publish">
-    <MakeDir Directories="$(PublishDir)logs;$(PublishDir)App_Data\Logs" />
+    <MakeDir Directories="$(PublishDir)logs;$(PublishDir)App_Data\Logs;$(PublishDir)wwwroot\whatsapp" />
+    <Copy SourceFiles="WhatsApp\send-one-by-one.ps1;WhatsApp\start-whatsapp-helper.bat" DestinationFolder="$(PublishDir)wwwroot\whatsapp" />
+    <Copy SourceFiles="WhatsApp\send-one-by-one.ps1;WhatsApp\start-whatsapp-helper.bat" DestinationFolder="$(PublishDir)WhatsApp" />
     <Delete Files="$(PublishDir)app_offline.htm" />
   </Target>
 

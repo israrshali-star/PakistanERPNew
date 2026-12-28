@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 using System.Text.Json;
 using PakistanAccountingERP.Application.Common;
 
@@ -54,9 +55,8 @@ public static class WhatsAppSendLauncher
 
     public static object ReadConnection()
     {
+        EnsureListener();
         var dir = HelperDirectory();
-        Directory.CreateDirectory(dir);
-        CopyHelper(dir);
         var script = Path.Combine(dir, "send-one-by-one.ps1");
         if (!File.Exists(script))
         {
@@ -84,7 +84,7 @@ public static class WhatsAppSendLauncher
             process.WaitForExit(15000);
             if (string.IsNullOrWhiteSpace(output))
             {
-                return new { channel = "none", ready = false, message = "Connect WhatsApp Web or open the WhatsApp app, then send again." };
+                return new { channel = "none", ready = false, localHelper = IsListenerRunning(), message = "Connect your phone to WhatsApp Web on this computer, then send again." };
             }
 
             using var document = JsonDocument.Parse(output);
@@ -93,12 +93,65 @@ public static class WhatsAppSendLauncher
             {
                 channel = root.TryGetProperty("channel", out var channel) ? channel.GetString() : "none",
                 ready = root.TryGetProperty("ready", out var ready) && ready.ValueKind == JsonValueKind.True,
+                localHelper = IsListenerRunning(),
                 message = root.TryGetProperty("message", out var message) ? message.GetString() : null
             };
         }
         catch
         {
-            return new { channel = "none", ready = false, message = "Could not check the WhatsApp connection." };
+            return new { channel = "none", ready = false, localHelper = IsListenerRunning(), message = "Could not check the WhatsApp connection." };
+        }
+    }
+
+    public static bool EnsureListener()
+    {
+        var dir = HelperDirectory();
+        Directory.CreateDirectory(dir);
+        CopyHelper(dir);
+        if (IsListenerRunning())
+        {
+            return true;
+        }
+
+        var script = Path.Combine(dir, "send-one-by-one.ps1");
+        if (!File.Exists(script))
+        {
+            return false;
+        }
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = "powershell",
+            Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File send-one-by-one.ps1 -Listen",
+            WorkingDirectory = dir,
+            CreateNoWindow = true,
+            UseShellExecute = false
+        });
+
+        for (var i = 0; i < 20; i++)
+        {
+            if (IsListenerRunning())
+            {
+                return true;
+            }
+
+            Thread.Sleep(250);
+        }
+
+        return IsListenerRunning();
+    }
+
+    public static bool IsListenerRunning()
+    {
+        try
+        {
+            using var client = new TcpClient();
+            var connect = client.ConnectAsync("127.0.0.1", 17865);
+            return connect.Wait(400) && client.Connected;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -125,6 +178,11 @@ public static class WhatsAppSendLauncher
     private static void CopyHelper(string dir)
     {
         var source = Path.Combine(AppContext.BaseDirectory, "WhatsApp", "send-one-by-one.ps1");
+        if (!File.Exists(source))
+        {
+            source = Path.Combine(AppContext.BaseDirectory, "wwwroot", "whatsapp", "send-one-by-one.ps1");
+        }
+
         if (File.Exists(source))
         {
             File.Copy(source, Path.Combine(dir, "send-one-by-one.ps1"), overwrite: true);
@@ -151,7 +209,7 @@ public static class WhatsAppSendLauncher
             using var stop = Process.Start(new ProcessStartInfo
             {
                 FileName = "powershell",
-                Arguments = "-NoProfile -Command \"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*send-one-by-one.ps1*' -or $_.CommandLine -like '*send-one-by-one.mjs*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }\"",
+                Arguments = "-NoProfile -Command \"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*send-one-by-one.ps1*' -and $_.CommandLine -notlike '*-Listen*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }\"",
                 CreateNoWindow = true,
                 UseShellExecute = false
             });

@@ -209,11 +209,6 @@ public class CustomersApiController : ControllerBase
             return BadRequest(new { message = "Invalid request body." });
         }
 
-        if (WhatsAppSendLauncher.IsRunning())
-        {
-            return BadRequest(new { message = "WhatsApp is already sending. Wait until that send finishes." });
-        }
-
         var message = request.Message?.Trim() ?? string.Empty;
         if (message.Length == 0)
         {
@@ -243,8 +238,14 @@ public class CustomersApiController : ControllerBase
                 return BadRequest(new { message = "Tick the remaining customers, then click Add." });
             }
 
-            WhatsAppSendLauncher.Start(message, mobiles);
-            return Ok(new { success = true, total = mobiles.Count, message = "Sending one by one through WhatsApp Web or the WhatsApp app." });
+            return Ok(new
+            {
+                success = true,
+                total = mobiles.Count,
+                messageText = message,
+                numbers = mobiles,
+                message = "Sending one by one through WhatsApp on this computer."
+            });
         }
         catch (InvalidOperationException ex)
         {
@@ -269,7 +270,71 @@ public class CustomersApiController : ControllerBase
     [RequirePermission("Customers.View")]
     public IActionResult WhatsAppConnection()
     {
-        return Ok(WhatsAppSendLauncher.ReadConnection());
+        if (IsSameMachineRequest())
+        {
+            WhatsAppSendLauncher.EnsureListener();
+            return Ok(WhatsAppSendLauncher.ReadConnection());
+        }
+
+        return Ok(new
+        {
+            channel = "client",
+            ready = false,
+            localHelper = false,
+            localRequest = false,
+            message = "Connect your phone to WhatsApp Web on this computer, then start the WhatsApp helper on this computer."
+        });
+    }
+
+    [HttpPost("whatsapp-helper-start")]
+    [RequirePermission("Customers.View")]
+    [IgnoreAntiforgeryToken]
+    public IActionResult WhatsAppHelperStart()
+    {
+        if (!IsSameMachineRequest())
+        {
+            return Ok(new
+            {
+                started = false,
+                localRequest = false,
+                message = "Start the WhatsApp helper on this computer, then connect your phone to WhatsApp Web."
+            });
+        }
+
+        var started = WhatsAppSendLauncher.EnsureListener();
+        return Ok(new
+        {
+            started,
+            localRequest = true,
+            message = started
+                ? "WhatsApp helper is ready on this computer."
+                : "Could not start the WhatsApp helper on this computer."
+        });
+    }
+
+    [HttpGet("whatsapp-helper")]
+    [RequirePermission("Customers.View")]
+    public IActionResult WhatsAppHelperDownload()
+    {
+        var proto = Request.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? Request.Scheme;
+        var host = Request.Headers["X-Forwarded-Host"].FirstOrDefault() ?? Request.Host.Value;
+        var origin = $"{proto}://{host}";
+        var bat = "@echo off\r\n" +
+                  "setlocal\r\n" +
+                  "set \"ERP=" + origin + "\"\r\n" +
+                  "set \"DIR=%LOCALAPPDATA%\\PakistanAccountingERP\\whatsapp-group\"\r\n" +
+                  "if not exist \"%DIR%\" mkdir \"%DIR%\"\r\n" +
+                  "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Invoke-WebRequest -Uri '%ERP%/whatsapp/send-one-by-one.ps1' -Headers @{ 'ngrok-skip-browser-warning' = '1' } -OutFile '%DIR%\\send-one-by-one.ps1'\"\r\n" +
+                  "if errorlevel 1 (\r\n" +
+                  "  echo Could not download the WhatsApp helper from %ERP%.\r\n" +
+                  "  pause\r\n" +
+                  "  exit /b 1\r\n" +
+                  ")\r\n" +
+                  "start \"\" powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%DIR%\\send-one-by-one.ps1\" -Listen\r\n" +
+                  "echo WhatsApp helper started on this computer.\r\n" +
+                  "echo Connect your phone to WhatsApp Web, then return to the ERP and click Send.\r\n" +
+                  "timeout /t 4 >nul\r\n";
+        return File(System.Text.Encoding.ASCII.GetBytes(bat), "application/octet-stream", "start-whatsapp-helper.bat");
     }
 
     [HttpGet("{id:int}")]
@@ -509,5 +574,40 @@ public class CustomersApiController : ControllerBase
         {
             return BadRequest(new { message = ex.Message });
         }
+    }
+
+    private bool IsSameMachineRequest()
+    {
+        var forwarded = HttpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(forwarded))
+        {
+            var first = forwarded.Split(',')[0].Trim();
+            if (System.Net.IPAddress.TryParse(first, out var forwardedIp) && !System.Net.IPAddress.IsLoopback(forwardedIp))
+            {
+                return false;
+            }
+        }
+
+        var remote = HttpContext.Connection.RemoteIpAddress;
+        if (remote is null || System.Net.IPAddress.IsLoopback(remote))
+        {
+            return true;
+        }
+
+        if (remote.IsIPv4MappedToIPv6)
+        {
+            remote = remote.MapToIPv4();
+        }
+
+        foreach (var address in System.Net.Dns.GetHostAddresses(System.Net.Dns.GetHostName()))
+        {
+            var local = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+            if (local.Equals(remote))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

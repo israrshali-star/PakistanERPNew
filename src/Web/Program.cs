@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using PakistanAccountingERP.Application;
 using PakistanAccountingERP.Application.Common;
@@ -220,6 +221,11 @@ try
     {
         options.Limits.MaxRequestBodySize = 15 * 1024 * 1024;
     });
+    if (!builder.Environment.IsDevelopment()
+        && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
+    {
+        builder.WebHost.UseUrls("http://0.0.0.0:5000");
+    }
     builder.Services.AddDistributedMemoryCache();
     builder.Services.AddSession(options =>
     {
@@ -254,8 +260,15 @@ try
         app.UseHttpsRedirection();
     }
 
+    app.UseForwardedHeaders(new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost
+    });
     app.UseSerilogRequestLogging();
-    app.UseStaticFiles();
+    var contentTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+    contentTypes.Mappings[".ps1"] = "text/plain";
+    contentTypes.Mappings[".bat"] = "application/octet-stream";
+    app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = contentTypes });
     app.UseRouting();
     app.UseSession();
     app.UseAuthentication();
