@@ -17,7 +17,7 @@ public interface INotificationService
 
     Task MarkAllReadAsync(CancellationToken cancellationToken = default);
 
-    Task MarkInvoiceNotificationsReadAsync(int invoiceId, CancellationToken cancellationToken = default);
+    Task ClearInvoiceNotificationsAsync(int invoiceId, CancellationToken cancellationToken = default);
 
     Task<NotificationOpenDto?> OpenAsync(int id, CancellationToken cancellationToken = default);
 }

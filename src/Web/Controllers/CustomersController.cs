@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PakistanAccountingERP.Application.Common;
@@ -312,6 +313,45 @@ public class CustomersApiController : ControllerBase
         });
     }
 
+    [HttpGet("whatsapp-relay-connection")]
+    [RequirePermission("Customers.View")]
+    public IActionResult WhatsAppRelayConnection()
+    {
+        return Ok(WhatsAppHelperRelay.ReadConnection(CurrentUserId()));
+    }
+
+    [HttpPost("whatsapp-relay-send")]
+    [RequirePermission("Customers.View")]
+    [IgnoreAntiforgeryToken]
+    public IActionResult WhatsAppRelaySend([FromBody] WhatsAppRelaySendRequest? request)
+    {
+        var message = request?.Message?.Trim() ?? string.Empty;
+        var numbers = request?.Numbers?
+            .Select(number => new string((number ?? string.Empty).Where(char.IsDigit).ToArray()))
+            .Where(number => number.Length == 12 && number.StartsWith("923", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal)
+            .ToList() ?? [];
+
+        if (message.Length == 0 || numbers.Count == 0)
+        {
+            return BadRequest(new { message = "No message or customers to send." });
+        }
+
+        if (!WhatsAppHelperRelay.QueueJob(CurrentUserId(), message, numbers, out var error))
+        {
+            return BadRequest(new { message = error });
+        }
+
+        return Ok(new { success = true, message = "Sending one by one through WhatsApp on this computer." });
+    }
+
+    [HttpGet("whatsapp-relay-status")]
+    [RequirePermission("Customers.View")]
+    public IActionResult WhatsAppRelayStatus()
+    {
+        return Content(WhatsAppHelperRelay.ReadStatus(CurrentUserId()), "application/json");
+    }
+
     [HttpGet("whatsapp-helper")]
     [RequirePermission("Customers.View")]
     public IActionResult WhatsAppHelperDownload()
@@ -319,23 +359,31 @@ public class CustomersApiController : ControllerBase
         var proto = Request.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? Request.Scheme;
         var host = Request.Headers["X-Forwarded-Host"].FirstOrDefault() ?? Request.Host.Value;
         var origin = $"{proto}://{host}";
+        var token = WhatsAppHelperRelay.IssueToken(CurrentUserId());
         var bat = "@echo off\r\n" +
                   "setlocal\r\n" +
                   "set \"ERP=" + origin + "\"\r\n" +
+                  "set \"TOKEN=" + token + "\"\r\n" +
                   "set \"DIR=%LOCALAPPDATA%\\PakistanAccountingERP\\whatsapp-group\"\r\n" +
                   "if not exist \"%DIR%\" mkdir \"%DIR%\"\r\n" +
+                  "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*send-one-by-one.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\"\r\n" +
                   "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Invoke-WebRequest -Uri '%ERP%/whatsapp/send-one-by-one.ps1' -Headers @{ 'ngrok-skip-browser-warning' = '1' } -OutFile '%DIR%\\send-one-by-one.ps1'\"\r\n" +
                   "if errorlevel 1 (\r\n" +
                   "  echo Could not download the WhatsApp helper from %ERP%.\r\n" +
                   "  pause\r\n" +
                   "  exit /b 1\r\n" +
                   ")\r\n" +
+                  "> \"%DIR%\\helper-erp.txt\" echo %ERP%\r\n" +
+                  "> \"%DIR%\\helper-token.txt\" echo %TOKEN%\r\n" +
                   "start \"\" powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%DIR%\\send-one-by-one.ps1\" -Listen\r\n" +
                   "echo WhatsApp helper started on this computer.\r\n" +
                   "echo Connect your phone to WhatsApp Web, then return to the ERP and click Send.\r\n" +
                   "timeout /t 4 >nul\r\n";
         return File(System.Text.Encoding.ASCII.GetBytes(bat), "application/octet-stream", "start-whatsapp-helper.bat");
     }
+
+    private string CurrentUserId() =>
+        User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.Identity?.Name ?? "unknown";
 
     [HttpGet("{id:int}")]
     [RequirePermission("Customers.View")]

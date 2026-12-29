@@ -320,6 +320,9 @@
                 if (successReload && dataTable) {
                     dataTable.ajax.reload(null, false);
                 }
+                if (typeof window.refreshErpNotifications === 'function') {
+                    window.refreshErpNotifications();
+                }
             })
             .fail(function (xhr) {
                 alert(getApiErrorMessage(xhr, 'Action failed.'));

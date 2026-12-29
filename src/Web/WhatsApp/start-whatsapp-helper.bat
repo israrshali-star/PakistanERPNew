@@ -4,7 +4,7 @@ set "ERP=%~1"
 if "%ERP%"=="" set "ERP=http://127.0.0.1:5000"
 set "DIR=%LOCALAPPDATA%\PakistanAccountingERP\whatsapp-group"
 if not exist "%DIR%" mkdir "%DIR%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri '%ERP%/whatsapp/send-one-by-one.ps1' -OutFile '%DIR%\send-one-by-one.ps1'"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri '%ERP%/whatsapp/send-one-by-one.ps1' -Headers @{ 'ngrok-skip-browser-warning' = '1' } -OutFile '%DIR%\send-one-by-one.ps1'"
 if errorlevel 1 (
   echo Could not download the WhatsApp helper from %ERP%.
   pause

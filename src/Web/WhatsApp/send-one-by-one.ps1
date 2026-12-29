@@ -1,6 +1,7 @@
 param(
     [switch]$Check,
-    [switch]$Listen
+    [switch]$Listen,
+    [switch]$Relay
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,11 +55,16 @@ function Save-Sent([string]$digits) {
     ($sent | ConvertTo-Json -Compress) | Set-Content -LiteralPath $sentPath -Encoding UTF8
 }
 
+$script:IncludeHiddenWindows = $false
+
 function Get-Windows {
+    param([switch]$IncludeHidden)
+
+    $script:IncludeHiddenWindows = [bool]$IncludeHidden
     $windows = New-Object System.Collections.Generic.List[object]
     [WhatsAppWin]::EnumWindows({
         param($h, $l)
-        if (-not [WhatsAppWin]::IsWindowVisible($h) -and -not [WhatsAppWin]::IsIconic($h)) { return $true }
+        if (-not $script:IncludeHiddenWindows -and -not [WhatsAppWin]::IsWindowVisible($h) -and -not [WhatsAppWin]::IsIconic($h)) { return $true }
         $sb = New-Object System.Text.StringBuilder 512
         [void][WhatsAppWin]::GetWindowText($h, $sb, $sb.Capacity)
         $title = $sb.ToString()
@@ -78,19 +84,59 @@ function Get-Windows {
     return $windows
 }
 
+function Test-DesktopWhatsAppProcess([string]$processName) {
+    return $processName -in @('WhatsApp.Root', 'msedgewebview2')
+}
+
+function Test-BrowserProcess([string]$processName) {
+    return $processName -in @(
+        'chrome', 'msedge', 'firefox', 'opera', 'brave', 'vivaldi', 'chromium',
+        'waterfox', 'librewolf', 'browser', 'whale', 'iexplore', 'palemoon',
+        'basilisk', 'seamonkey', 'floorp', 'thorium', 'iridium', 'dragon',
+        'maxthon', 'slimjet', 'centbrowser', 'iron', 'torch', 'yandex'
+    )
+}
+
+function Test-WhatsAppWebWindow($window) {
+    if (-not $window) { return $false }
+    if (Test-DesktopWhatsAppProcess $window.ProcessName) { return $false }
+    if ($window.Title -match 'WhatsApp') { return $true }
+    if (-not (Test-BrowserProcess $window.ProcessName)) { return $false }
+    $url = Get-AddressBarUrl $window.Handle
+    if ($url -match 'web\.whatsapp\.com') { return $true }
+    return [bool](Find-WhatsAppTab $window.Handle)
+}
+
+function Get-BrowserAddressBar($hwnd) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    if (-not $root) { return $null }
+    foreach ($automationId in @('view_1012', 'view_1017', 'urlbar-input', 'urlbar')) {
+        $idCond = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $automationId)
+        $bar = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $idCond)
+        if ($bar) { return $bar }
+    }
+    foreach ($name in @(
+        'Address and search bar',
+        'Search or enter address',
+        'Search with Google or enter address',
+        'Address bar',
+        'Search or enter web address'
+    )) {
+        $nameCond = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::NameProperty, $name)
+        $named = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCond)
+        if ($named) { return $named }
+    }
+    $editCond = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Edit)
+    return $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $editCond)
+}
+
 function Get-AddressBarUrl($hwnd) {
     try {
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
-        if (-not $root) { return '' }
-        $cond = New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'view_1012')
-        $bar = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
-        if (-not $bar) {
-            $editCond = New-Object System.Windows.Automation.PropertyCondition(
-                [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-                [System.Windows.Automation.ControlType]::Edit)
-            $bar = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $editCond)
-        }
+        $bar = Get-BrowserAddressBar $hwnd
         if (-not $bar) { return '' }
         $pattern = $bar.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
         return [string]$pattern.Current.Value
@@ -132,12 +178,7 @@ function Select-WhatsAppTab($hwnd) {
 
 function Find-WebWindow {
     foreach ($window in Get-Windows) {
-        if ($window.ProcessName -notin @('chrome', 'msedge', 'firefox')) { continue }
-        $url = ''
-        if ($window.Title -match 'WhatsApp') {
-            $url = Get-AddressBarUrl $window.Handle
-        }
-        if ($window.Title -match 'WhatsApp' -or $url -match 'web\.whatsapp\.com' -or (Find-WhatsAppTab $window.Handle)) {
+        if (Test-WhatsAppWebWindow $window) {
             return $window
         }
     }
@@ -146,7 +187,12 @@ function Find-WebWindow {
 
 function Find-AppWindow {
     foreach ($window in Get-Windows) {
-        if ($window.ProcessName -eq 'WhatsApp.Root' -and $window.Title -eq 'WhatsApp') {
+        if ($window.ProcessName -eq 'WhatsApp.Root' -and $window.Title -match 'WhatsApp') {
+            return $window
+        }
+    }
+    foreach ($window in Get-Windows -IncludeHidden) {
+        if ($window.ProcessName -eq 'WhatsApp.Root' -and $window.Title -match 'WhatsApp') {
             return $window
         }
     }
@@ -168,8 +214,8 @@ function Get-WhatsAppUiWindows {
         [void][WhatsAppWin]::GetWindowThreadProcessId($h, [ref]$processId)
         $proc = Get-Process -Id $processId -ErrorAction SilentlyContinue
         if (-not $proc) { return $true }
-        $isApp = $proc.ProcessName -in @('WhatsApp.Root', 'msedgewebview2') -and $title -match 'WhatsApp'
-        $isWeb = $proc.ProcessName -in @('chrome', 'msedge', 'firefox') -and $title -match 'WhatsApp'
+        $isApp = (Test-DesktopWhatsAppProcess $proc.ProcessName) -and ($title -match 'WhatsApp' -or $proc.ProcessName -eq 'WhatsApp.Root')
+        $isWeb = -not (Test-DesktopWhatsAppProcess $proc.ProcessName) -and $title -match 'WhatsApp'
         if ($isApp -or $isWeb) {
             $windows.Add([pscustomobject]@{ Handle = $h; Title = $title; ProcessName = $proc.ProcessName }) | Out-Null
         }
@@ -235,6 +281,18 @@ function Test-WhatsAppChatScreen {
     )
 }
 
+function Test-WhatsAppLoadingScreen {
+    return Test-WhatsAppHasName @(
+        'Loading your chats',
+        'Loading chats'
+    )
+}
+
+function Test-WhatsAppLinkedSession {
+    if (Test-WhatsAppLoginScreen) { return $false }
+    return (Test-WhatsAppChatScreen) -or (Test-WhatsAppLoadingScreen) -or (Test-WhatsAppHasName @('Log out'))
+}
+
 function Restore-WhatsAppWindow {
     $app = Find-AppWindow
     if ($app -and $app.Handle -ne [IntPtr]::Zero) {
@@ -272,13 +330,19 @@ function Get-Connection {
     }
 
     $channel = if ($web) { 'web' } else { 'app' }
-    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    $sawLoading = $false
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
         if (Test-WhatsAppLoginScreen) {
             return @{ channel = $channel; ready = $false; message = 'WhatsApp is open, but your phone is not connected. Scan the QR code, then send again.' }
         }
         if (Test-WhatsAppChatScreen) {
             $message = if ($channel -eq 'web') { 'WhatsApp Web is connected.' } else { 'WhatsApp app is connected.' }
             return @{ channel = $channel; ready = $true; message = $message }
+        }
+        if (Test-WhatsAppLinkedSession) {
+            $sawLoading = $true
+            Start-Sleep -Milliseconds 700
+            continue
         }
         if ($attempt -eq 0) {
             Restore-WhatsAppWindow
@@ -287,7 +351,12 @@ function Get-Connection {
         }
     }
 
-    return @{ channel = $channel; ready = $false; message = 'WhatsApp is open, but your phone is not connected. Scan the QR code, then send again.' }
+    if ($sawLoading -or (Test-WhatsAppLinkedSession)) {
+        $message = if ($channel -eq 'web') { 'WhatsApp Web is connected.' } else { 'WhatsApp app is connected.' }
+        return @{ channel = $channel; ready = $true; message = $message }
+    }
+
+    return @{ channel = $channel; ready = $false; message = 'WhatsApp is open, but the chat list is not ready yet. Wait a few seconds, then send again.' }
 }
 
 function Focus-Window($hwnd) {
@@ -306,15 +375,25 @@ function Get-ForegroundTitle {
 }
 
 function Set-AddressBar($hwnd, [string]$url) {
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
-    $cond = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'view_1012')
-    $bar = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
-    if (-not $bar) { throw 'WhatsApp Web address bar was not found.' }
-    $pattern = $bar.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    $pattern.SetValue($url)
-    $bar.SetFocus()
-    Start-Sleep -Milliseconds 200
+    $bar = Get-BrowserAddressBar $hwnd
+    if ($bar) {
+        try {
+            $pattern = $bar.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+            $pattern.SetValue($url)
+            $bar.SetFocus()
+            Start-Sleep -Milliseconds 200
+            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            return
+        } catch {
+        }
+    }
+    Focus-Window $hwnd | Out-Null
+    [System.Windows.Forms.SendKeys]::SendWait('^l')
+    Start-Sleep -Milliseconds 250
+    [System.Windows.Forms.Clipboard]::SetText($url)
+    Start-Sleep -Milliseconds 150
+    [System.Windows.Forms.SendKeys]::SendWait('^v')
+    Start-Sleep -Milliseconds 150
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
 }
 
@@ -332,8 +411,8 @@ function Test-NumberNotOnWhatsApp {
 
 function Dismiss-WhatsAppNotice {
     foreach ($window in Get-Windows) {
-        $isApp = $window.ProcessName -in @('WhatsApp.Root', 'msedgewebview2') -and $window.Title -match 'WhatsApp'
-        $isWeb = $window.ProcessName -in @('chrome', 'msedge', 'firefox') -and $window.Title -match 'WhatsApp'
+        $isApp = (Test-DesktopWhatsAppProcess $window.ProcessName) -and $window.Title -match 'WhatsApp'
+        $isWeb = Test-WhatsAppWebWindow $window
         if (-not ($isApp -or $isWeb)) { continue }
         if ($window.Handle -eq [IntPtr]::Zero) { continue }
         try {
@@ -501,7 +580,58 @@ function Start-SendJob([string]$message, $numbers) {
     Start-Process -FilePath 'powershell' -ArgumentList '-NoProfile -STA -ExecutionPolicy Bypass -File send-one-by-one.ps1' -WorkingDirectory $dir -WindowStyle Hidden
 }
 
+function Read-HelperLinkFile([string]$name) {
+    $path = Join-Path $dir $name
+    if (-not (Test-Path -LiteralPath $path)) { return '' }
+    return ((Get-Content -LiteralPath $path -Raw) -replace '\s', '')
+}
+
+function Invoke-ErpHelper([string]$method, [string]$path, [string]$body) {
+    $erpUrl = Read-HelperLinkFile 'helper-erp.txt'
+    $token = Read-HelperLinkFile 'helper-token.txt'
+    if ([string]::IsNullOrWhiteSpace($erpUrl) -or [string]::IsNullOrWhiteSpace($token)) {
+        throw 'WhatsApp helper is not linked to the ERP.'
+    }
+    $headers = @{
+        'ngrok-skip-browser-warning' = '1'
+        'X-WhatsApp-Helper-Token' = $token
+    }
+    $uri = $erpUrl.TrimEnd('/') + $path
+    if ($method -eq 'GET') {
+        return Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 25
+    }
+    return Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $body -TimeoutSec 25
+}
+
+if ($Relay) {
+    while ($true) {
+        try {
+            $connection = Get-Connection
+            Invoke-ErpHelper 'POST' '/api/whatsapp-helper/heartbeat' ($connection | ConvertTo-Json -Compress) | Out-Null
+            if (-not (Test-SendRunning)) {
+                $job = Invoke-ErpHelper 'GET' '/api/whatsapp-helper/job' ''
+                if ($job -and $job.pending -eq $true) {
+                    Start-SendJob ([string]$job.message) $job.numbers
+                }
+            }
+            if (Test-Path -LiteralPath $statusPath) {
+                $status = (Get-Content -LiteralPath $statusPath -Raw).TrimStart([char]0xFEFF)
+                if (-not [string]::IsNullOrWhiteSpace($status)) {
+                    Invoke-ErpHelper 'POST' '/api/whatsapp-helper/status' $status | Out-Null
+                }
+            }
+        } catch {
+        }
+        Start-Sleep -Seconds 2
+    }
+}
+
 if ($Listen) {
+    $tokenFile = Join-Path $dir 'helper-token.txt'
+    $erpFile = Join-Path $dir 'helper-erp.txt'
+    if ((Test-Path -LiteralPath $tokenFile) -and (Test-Path -LiteralPath $erpFile)) {
+        Start-Process -FilePath 'powershell' -ArgumentList '-NoProfile -STA -ExecutionPolicy Bypass -File send-one-by-one.ps1 -Relay' -WorkingDirectory $dir -WindowStyle Hidden
+    }
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 17865)
     $listener.Start()
     while ($true) {
@@ -561,6 +691,15 @@ $connection = Get-Connection -StartIfMissing
 if (-not $connection.ready) {
     Write-Status @{ state = 'failed'; message = $connection.message }
     exit 1
+}
+
+for ($wait = 0; $wait -lt 20; $wait++) {
+    if (Test-WhatsAppChatScreen) { break }
+    if (Test-WhatsAppLoginScreen) {
+        Write-Status @{ state = 'failed'; message = 'WhatsApp is open, but your phone is not connected. Scan the QR code, then send again.' }
+        exit 1
+    }
+    Start-Sleep -Milliseconds 700
 }
 
 $already = Read-Sent

@@ -88,6 +88,12 @@ public class CustomerWhatsAppBroadcastRequest
     public List<int> CustomerIds { get; set; } = [];
 }
 
+public class WhatsAppRelaySendRequest
+{
+    public string Message { get; set; } = string.Empty;
+    public List<string> Numbers { get; set; } = [];
+}
+
 public record CustomerWhatsAppRecipientDto(
     int Id,
     string BuyerName,

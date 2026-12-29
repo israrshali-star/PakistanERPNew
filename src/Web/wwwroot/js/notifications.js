@@ -58,6 +58,7 @@
             return;
         }
 
+        window.refreshErpNotifications = loadNotifications;
         loadNotifications();
         pollTimer = window.setInterval(loadNotifications, 20000);
 

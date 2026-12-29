@@ -129,9 +129,17 @@ public class NotificationService : INotificationService
             await BackfillPendingInvoiceNotificationsAsync(userId, cancellationToken);
         }
 
+        await ClearSettledInvoiceNotificationsAsync(cancellationToken);
+
+        var pendingInvoiceIds = _db.SalesInvoices
+            .AsNoTracking()
+            .Where(i => i.Status == InvoiceStatus.Draft)
+            .Select(i => i.Id);
+
         var items = await _db.UserNotifications
             .AsNoTracking()
-            .Where(n => n.UserId == userId)
+            .Where(n => n.UserId == userId
+                && (n.SalesInvoiceId == null || pendingInvoiceIds.Contains(n.SalesInvoiceId.Value)))
             .OrderByDescending(n => n.CreatedAt)
             .Take(30)
             .Select(n => new NotificationItemDto(
@@ -147,7 +155,10 @@ public class NotificationService : INotificationService
 
         var unread = await _db.UserNotifications
             .AsNoTracking()
-            .CountAsync(n => n.UserId == userId && !n.IsRead, cancellationToken);
+            .CountAsync(n => n.UserId == userId
+                && !n.IsRead
+                && (n.SalesInvoiceId == null || pendingInvoiceIds.Contains(n.SalesInvoiceId.Value)),
+                cancellationToken);
 
         return new NotificationListDto(unread, items);
     }
@@ -193,20 +204,33 @@ public class NotificationService : INotificationService
         }
     }
 
-    public async Task MarkInvoiceNotificationsReadAsync(int invoiceId, CancellationToken cancellationToken = default)
+    public async Task ClearInvoiceNotificationsAsync(int invoiceId, CancellationToken cancellationToken = default)
     {
         var notifications = await _db.UserNotifications
-            .Where(n => n.SalesInvoiceId == invoiceId && !n.IsRead)
+            .Where(n => n.SalesInvoiceId == invoiceId)
             .ToListAsync(cancellationToken);
-        foreach (var notification in notifications)
+        if (notifications.Count == 0)
         {
-            notification.IsRead = true;
+            return;
         }
 
-        if (notifications.Count > 0)
+        _db.UserNotifications.RemoveRange(notifications);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task ClearSettledInvoiceNotificationsAsync(CancellationToken cancellationToken)
+    {
+        var settled = await _db.UserNotifications
+            .Where(n => n.SalesInvoiceId != null
+                && !_db.SalesInvoices.Any(i => i.Id == n.SalesInvoiceId && i.Status == InvoiceStatus.Draft))
+            .ToListAsync(cancellationToken);
+        if (settled.Count == 0)
         {
-            await _db.SaveChangesAsync(cancellationToken);
+            return;
         }
+
+        _db.UserNotifications.RemoveRange(settled);
+        await _db.SaveChangesAsync(cancellationToken);
     }
 
     private async Task BackfillPendingInvoiceNotificationsAsync(string userId, CancellationToken cancellationToken)

@@ -2955,7 +2955,7 @@ public partial class SalesInvoiceService : ISalesInvoiceService
     {
         try
         {
-            await _notifications.MarkInvoiceNotificationsReadAsync(invoiceId, cancellationToken);
+            await _notifications.ClearInvoiceNotificationsAsync(invoiceId, cancellationToken);
         }
         catch (Exception ex)
         {
